@@ -112,3 +112,32 @@ grant select, insert, update, delete on public.records, public.staff, public.hou
 grant select on public.admins to authenticated;
 grant execute on function public.is_admin() to authenticated;
 revoke all on public.records, public.staff, public.hours, public.requests, public.admins from anon;
+
+-- Shifts: start time, end time and an optional break. Hours are worked out
+-- here from the times, so they always match what was entered.
+alter table public.hours add column if not exists start_time time;
+alter table public.hours add column if not exists end_time time;
+alter table public.hours add column if not exists break_minutes integer not null default 0;
+alter table public.hours drop constraint if exists hours_break_minutes_check;
+alter table public.hours add constraint hours_break_minutes_check check (break_minutes >= 0);
+
+create or replace function public.amf_hours_from_times() returns trigger
+language plpgsql set search_path = public as $$
+declare mins integer;
+begin
+  if new.start_time is not null and new.end_time is not null then
+    mins := (extract(epoch from (new.end_time - new.start_time)) / 60)::integer;
+    if mins <= 0 then mins := mins + 1440; end if;  -- shift ends after midnight
+    new.hours := round((mins - coalesce(new.break_minutes, 0))::numeric / 60, 2);
+  end if;
+  return new;
+end $$;
+drop trigger if exists amf_hours_from_times on public.hours;
+create trigger amf_hours_from_times before insert or update on public.hours
+  for each row execute function public.amf_hours_from_times();
+
+-- Employees must give a start and end time.
+drop policy if exists "approved employee logs own hours" on public.hours;
+create policy "approved employee logs own hours" on public.hours for insert
+  with check (user_id = auth.uid() and start_time is not null and end_time is not null
+              and exists (select 1 from public.staff s where s.user_id = auth.uid()));

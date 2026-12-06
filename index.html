@@ -218,6 +218,22 @@ $('#authForm').addEventListener('submit',async e=>{e.preventDefault();e.stopProp
   }catch(x){authMsg('Could not reach the server. Check your connection.',1)}
   btn.disabled=false});
 
+/* ---------- shifts ---------- */
+const toMin=t=>{const m=/^(\d{1,2}):(\d{2})/.exec(t||'');return m?(+m[1])*60+(+m[2]):null};
+const fmtT=t=>{const m=toMin(t);if(m==null)return'';const h=Math.floor(m/60);return((h+11)%12+1)+':'+String(m%60).padStart(2,'0')+(h<12?' AM':' PM')};
+function shift(start,end,brk){const a=toMin(start),b=toMin(end),k=Math.max(0,Math.round(num(brk)));if(a==null||b==null)return{ok:false,msg:'Enter a start and end time.'};
+  let d=b-a;const night=d<=0;if(d===0)return{ok:false,msg:'Start and end time are the same.'};if(night)d+=1440;
+  if(k>=d)return{ok:false,msg:'The break is as long as the whole shift.'};const h=Math.round((d-k)/60*100)/100;return{ok:true,hours:h,brk:k,night}}
+const shiftTxt=x=>x.start&&x.end?fmtT(x.start)+' – '+fmtT(x.end):'';
+const brkTxt=x=>num(x.brk)?num(x.brk)+' min':'—';
+const shiftFields=(p,date)=>`<div class="grid2"><label>Date<input id="${p}Date" type="date" value="${esc(date)}" required></label>
+  <label>Start time<input id="${p}Start" type="time" required></label><label>End time<input id="${p}End" type="time" required></label>
+  <label>Break in minutes (optional)<input id="${p}Break" type="number" min="0" step="1" inputmode="numeric" placeholder="0"></label></div>`;
+function wireShift(p,out,extra){const upd=()=>{const s=shift(val(p+'Start'),val(p+'End'),val(p+'Break'));const el=$('#'+out);
+  if(!val(p+'Start')||!val(p+'End')){el.textContent=extra?extra(null):'';el.classList.remove('neg');return}
+  el.classList.toggle('neg',!s.ok);el.textContent=s.ok?`${hrs(s.hours)} hours${s.brk?' after a '+s.brk+'-minute break':''}${s.night?' (ends the next day)':''}.`+(extra?' '+extra(s):''):s.msg};
+  ['Start','End','Break','Date'].forEach(k=>$('#'+p+k).addEventListener('input',upd));upd()}
+
 /* ---------- derived ---------- */
 const inHouse=()=>S.batches.filter(b=>b.status!=='picked');
 function custStats(id){const bs=S.batches.filter(b=>b.customerId===id);
@@ -239,7 +255,7 @@ function setSync(t,err){const s=$('#sync');s.textContent=t;s.classList.toggle('e
 function fail(e,what){console.error(e);setSync((what||'Could not save')+'. '+(e?.message?.includes('fetch')?'Check your connection and try again.':'Try again.'),1)}
 const newId=()=>(crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2));
 async function all(q){const out=[];for(let from=0;;from+=1000){const{data,error}=await q().range(from,from+999);if(error)throw error;out.push(...data);if(data.length<1000)return out}}
-const hourRow=h=>({id:h.id,date:h.date,hours:num(h.hours),note:h.note||'',updated:Date.parse(h.created_at)||0});
+const hourRow=h=>({id:h.id,date:h.date,hours:num(h.hours),start:(h.start_time||'').slice(0,5),end:(h.end_time||'').slice(0,5),brk:num(h.break_minutes),note:h.note||'',updated:Date.parse(h.created_at)||0});
 async function load(){
   try{
     if(role==='admin'){
@@ -294,7 +310,7 @@ addEventListener('focus',()=>{if(ready)refresh()});
 const views={overview,batches,customers,inventory,employees};
 function route(){const h=location.hash.slice(1);return views[h]?h:'overview'}
 function render(){if($('#app').hidden)return;
-  if(role==='staff'){$('#brand').innerHTML='AMF Overview<small>My hours</small>';$('#main').innerHTML=staffView();return}
+  if(role==='staff'){if($('#myHours')?.contains(document.activeElement))return;$('#brand').innerHTML='AMF Overview<small>My hours</small>';$('#main').innerHTML=staffView();if($('#myHours'))wireShift('mh','mhCalc');return}
   const r=route();document.querySelectorAll('#nav a').forEach(a=>a.classList.toggle('on',a.getAttribute('href')==='#'+r));$('#main').innerHTML=views[r]()}
 
 function overview(){
@@ -379,7 +395,7 @@ function employees(){
   if(e){const s=st.get(e.id);const rows=[...s.t.map(x=>({d:x.date,k:'h',x})),...s.p.map(x=>({d:x.date,k:'p',x}))].sort((a,b)=>(b.d||'').localeCompare(a.d||'')||(b.x.updated||0)-(a.x.updated||0));
     detail=`<div class="panel" style="margin-top:16px"><div class="bar"><h3 style="margin:0">${esc(e.name)}: hours and payments</h3><button class="sm link" data-a="closeEmp">Close</button></div>
     ${rows.length?`<div class="scroll"><table class="stack"><thead><tr><th>Date</th><th>Entry</th><th class="n">Hours</th><th class="n">Earned</th><th class="n">Paid</th><th></th></tr></thead><tbody>${rows.map(r=>r.k==='h'
-      ?`<tr><td data-l="Date">${fmtD(r.d)}</td><td data-l="Entry"><span>Hours at ${money2(r.x.rate)}/hr${r.x.byEmp?' · logged by employee':''}${r.x.note?'<div class="sub">'+esc(r.x.note)+'</div>':''}</span></td><td class="n" data-l="Hours">${hrs(r.x.hours)}</td><td class="n" data-l="Earned">${money2(num(r.x.hours)*r.x.rate)}</td><td class="n" data-l="Paid"></td><td class="a"><button class="sm link warn" data-a="delRow" data-c="${esc(r.x.src)}" data-id="${esc(r.x.id)}">Delete</button></td></tr>`
+      ?`<tr><td data-l="Date">${fmtD(r.d)}</td><td data-l="Entry"><span>${shiftTxt(r.x)?shiftTxt(r.x)+(num(r.x.brk)?' · '+num(r.x.brk)+' min break':'')+' · ':''}${money2(r.x.rate)}/hr${r.x.byEmp?' · logged by employee':''}${r.x.note?'<div class="sub">'+esc(r.x.note)+'</div>':''}</span></td><td class="n" data-l="Hours">${hrs(r.x.hours)}</td><td class="n" data-l="Earned">${money2(num(r.x.hours)*r.x.rate)}</td><td class="n" data-l="Paid"></td><td class="a"><button class="sm link warn" data-a="delRow" data-c="${esc(r.x.src)}" data-id="${esc(r.x.id)}">Delete</button></td></tr>`
       :`<tr><td data-l="Date">${fmtD(r.d)}</td><td data-l="Entry"><span>Payment${r.x.method?' · '+esc(r.x.method):''}${r.x.note?'<div class="sub">'+esc(r.x.note)+'</div>':''}</span></td><td class="n" data-l="Hours"></td><td class="n" data-l="Earned"></td><td class="n pos" data-l="Paid">${money2(num(r.x.amount))}</td><td class="a"><button class="sm link warn" data-a="delRow" data-c="payments" data-id="${esc(r.x.id)}">Delete</button></td></tr>`).join('')}</tbody></table></div>`:'<p class="note">No hours or payments yet.</p>'}</div>`}
   const reqs=S.requests.length?`<div class="panel" style="margin-bottom:16px"><h3>Access requests</h3><p class="note" style="margin:-4px 0 6px">These people opened the app and asked to log hours. Approve to let them see and log only their own hours.</p>
     ${S.requests.map(r=>`<div class="req"><div class="grid2"><div><div>${esc(r.name||'Unnamed')}</div><div class="sub">Requested ${fmtD(r.date)}</div></div>
@@ -406,13 +422,12 @@ function staffView(){
   const week=list.filter(x=>x.date>=wk).reduce((a,x)=>a+num(x.hours),0),month=list.filter(x=>x.date>=today().slice(0,8)+'01').reduce((a,x)=>a+num(x.hours),0);
   return`<div class="bar"><h2>${esc(me.staff.name)}</h2></div>
   <div class="figs"><div class="fig"><div class="l">Hours this week</div><b>${hrs(week)}</b></div><div class="fig"><div class="l">Hours this month</div><b>${hrs(month)}</b></div><div class="fig"><div class="l">Entries logged</div><b>${list.length}</b></div></div>
-  <div class="panel"><h3>Log hours</h3><form id="myHours" style="display:grid;gap:12px"><div class="grid2">
-   <label>Date<input id="mhDate" type="date" value="${today()}"></label><label>Hours<input id="mhHours" type="number" inputmode="decimal" step="any" min="0" placeholder="e.g. 8.5"></label>
-   <label>Hourly rate<input type="text" value="${money2(num(me.staff.rate))}" disabled title="Set by the owner"></label></div>
-   <label>Note (optional)<input id="mhNote" placeholder="What you worked on"></label><div><button class="pri" type="submit">Log hours</button></div></form>
+  <div class="panel"><h3>Log hours</h3><form id="myHours" style="display:grid;gap:12px" novalidate>${shiftFields('mh',today())}
+   <div class="grid2"><label>Note (optional)<input id="mhNote" placeholder="What you worked on"></label><label>Hourly rate<input type="text" value="${money2(num(me.staff.rate))}" disabled title="Set by the owner"></label></div>
+   <p class="note" id="mhCalc" style="margin:0"></p><div><button class="pri" type="submit">Log hours</button></div></form>
    <p class="note" style="margin:10px 0 0">Your hourly rate is set by the owner and can't be changed here.</p></div>
-  <div class="panel" style="margin-top:16px"><h3>My hours</h3>${list.length?`<div class="scroll"><table class="stack"><thead><tr><th>Date</th><th class="n">Hours</th><th>Note</th><th></th></tr></thead><tbody>
-   ${list.map(x=>`<tr><td data-l="Date">${fmtD(x.date)}</td><td class="n" data-l="Hours">${hrs(x.hours)}</td><td data-l="Note">${esc(x.note||'')}</td><td class="a">${x.date>=addDays(today(),-7)?`<button class="sm link warn" data-a="delRow" data-c="hours" data-id="${esc(x.id)}">Delete</button>`:''}</td></tr>`).join('')}
+  <div class="panel" style="margin-top:16px"><h3>My hours</h3>${list.length?`<div class="scroll"><table class="stack"><thead><tr><th>Date</th><th>Shift</th><th class="n">Break</th><th class="n">Hours</th><th>Note</th><th></th></tr></thead><tbody>
+   ${list.map(x=>`<tr><td data-l="Date">${fmtD(x.date)}</td><td data-l="Shift">${shiftTxt(x)||'—'}</td><td class="n" data-l="Break">${brkTxt(x)}</td><td class="n" data-l="Hours">${hrs(x.hours)}</td><td data-l="Note">${esc(x.note||'')}</td><td class="a">${x.date>=addDays(today(),-7)?`<button class="sm link warn" data-a="delRow" data-c="hours" data-id="${esc(x.id)}">Delete</button>`:''}</td></tr>`).join('')}
    </tbody></table></div>`:'<p class="note">No hours logged yet.</p>'}</div>`}
 
 /* ---------- forms ---------- */
@@ -478,9 +493,11 @@ function empForm(id){const e=id?byId('employees',id):{};
   id&&!S.time.some(t=>t.employeeId===id)&&!S.payments.some(p=>p.employeeId===id)&&!e.uid?delB('employees',id):'')}
 
 function hoursForm(id){const e=byId('employees',id);
-  sheet('Log hours: '+esc(e.name),`<div class="grid2">${inp('hDate','Date',today(),'date')}${inp('hHours','Hours','','number','min="0" placeholder="e.g. 8.5"')}</div>${inp('hNote','Note (optional)','')}<p class="note" id="hSum" style="margin:0">Paid at ${money2(rateOn(e))}/hr.</p>`,
-  async()=>{const h=num(val('hHours'));if(h<=0){$('#hHours').focus();return false}return!!await save('time',{employeeId:id,date:val('hDate'),hours:h,rate:rateOn(e,val('hDate')),note:val('hNote')})});
-  const upd=()=>$('#hSum').textContent=`Paid at ${money2(rateOn(e,val('hDate')))}/hr`+(num(val('hHours'))?` · adds ${money2(num(val('hHours'))*rateOn(e,val('hDate')))} to the balance.`:'.');$('#hHours').oninput=upd;$('#hDate').oninput=upd}
+  sheet('Log hours: '+esc(e.name),`${shiftFields('h',today())}${inp('hNote','Note (optional)','')}<p class="note" id="hSum" style="margin:0"></p>`,
+  async()=>{const s=shift(val('hStart'),val('hEnd'),val('hBreak'));if(!s.ok||!val('hDate')){(!val('hDate')?$('#hDate'):!val('hStart')?$('#hStart'):$('#hEnd')).focus();wireShift('h','hSum',pay);return false}
+    return!!await save('time',{employeeId:id,date:val('hDate'),start:val('hStart'),end:val('hEnd'),brk:s.brk,hours:s.hours,rate:rateOn(e,val('hDate')),note:val('hNote')})});
+  const pay=s=>`Paid at ${money2(rateOn(e,val('hDate')))}/hr`+(s?` · adds ${money2(s.hours*rateOn(e,val('hDate')))} to the balance.`:'.');
+  $('#f').noValidate=true;wireShift('h','hSum',pay)}
 
 function payForm(id){const e=byId('employees',id),s=empStats(e);
   sheet('Record payment: '+esc(e.name),`<div class="grid2">${inp('yAmt','Amount ($)',s.owed>0?s.owed.toFixed(2):'','number')}${inp('yDate','Date',today(),'date')}</div><div class="grid2"><label>Method<select id="yMeth">${['Cash','Check','Direct deposit','Venmo / Zelle','Other'].map(x=>`<option>${x}</option>`).join('')}</select></label>${inp('yNote','Note or check number','')}</div><p class="note" style="margin:0">Current balance owed: ${money2(s.owed)}.</p>`,
@@ -494,8 +511,11 @@ async function approve(rid){const r=byId('requests',rid),pick=val('rq-'+rid);let
 /* ---------- events ---------- */
 document.addEventListener('submit',async ev=>{ev.preventDefault();const f=ev.target;
   if(f.id==='reqForm'){const n=val('rqName');if(!n){$('#rqName').focus();return}const{error}=await sb.from('requests').insert({user_id:uid,name:n,email:session?.user?.email||null});if(error)fail(error);else load();return}
-  if(f.id==='myHours'){const h=num(val('mhHours'));if(h<=0||h>24){$('#mhHours').focus();return}const b=f.querySelector('[type=submit]');b.disabled=true;
-    const{error}=await sb.from('hours').insert({user_id:uid,date:val('mhDate')||today(),hours:h,note:val('mhNote')});b.disabled=false;if(error){fail(error);return}f.reset();$('#mhDate').value=today();load();return}
+  if(f.id==='myHours'){const s=shift(val('mhStart'),val('mhEnd'),val('mhBreak'));
+    if(!s.ok||!val('mhDate')){const c=$('#mhCalc');c.textContent=!val('mhDate')?'Enter the date.':s.msg;c.classList.add('neg');(!val('mhDate')?$('#mhDate'):!val('mhStart')?$('#mhStart'):$('#mhEnd')).focus();return}
+    const b=f.querySelector('[type=submit]');b.disabled=true;
+    const{error}=await sb.from('hours').insert({user_id:uid,date:val('mhDate'),start_time:val('mhStart'),end_time:val('mhEnd'),break_minutes:s.brk,hours:s.hours,note:val('mhNote')});
+    b.disabled=false;if(error){fail(error);return}document.activeElement?.blur();f.reset();load();return}
   if(!onSubmit)return;const btn=f.querySelector('[type=submit]');btn.disabled=true;const r=await onSubmit();btn.disabled=false;if(r!==false)closeSheet()});
 $('#scrim').addEventListener('click',e=>{if(e.target.id==='scrim')closeSheet()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#scrim').hidden)closeSheet()});
