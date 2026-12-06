@@ -423,7 +423,7 @@ function staffView(){
   return`<div class="bar"><h2>${esc(me.staff.name)}</h2></div>
   <div class="figs"><div class="fig"><div class="l">Hours this week</div><b>${hrs(week)}</b></div><div class="fig"><div class="l">Hours this month</div><b>${hrs(month)}</b></div><div class="fig"><div class="l">Entries logged</div><b>${list.length}</b></div></div>
   <div class="panel"><h3>Log hours</h3><form id="myHours" style="display:grid;gap:12px" novalidate>${shiftFields('mh',today())}
-   <div class="grid2"><label>Note (optional)<input id="mhNote" placeholder="What you worked on"></label><label>Hourly rate<input type="text" value="${money2(num(me.staff.rate))}" disabled title="Set by the owner"></label></div>
+   <div class="grid2"><label>Note<input id="mhNote" placeholder="What you worked on" required></label><label>Hourly rate<input type="text" value="${money2(num(me.staff.rate))}" disabled title="Set by the owner"></label></div>
    <p class="note" id="mhCalc" style="margin:0"></p><div><button class="pri" type="submit">Log hours</button></div></form>
    <p class="note" style="margin:10px 0 0">Your hourly rate is set by the owner and can't be changed here.</p></div>
   <div class="panel" style="margin-top:16px"><h3>My hours</h3>${list.length?`<div class="scroll"><table class="stack"><thead><tr><th>Date</th><th>Shift</th><th class="n">Break</th><th class="n">Hours</th><th>Note</th><th></th></tr></thead><tbody>
@@ -493,8 +493,8 @@ function empForm(id){const e=id?byId('employees',id):{};
   id&&!S.time.some(t=>t.employeeId===id)&&!S.payments.some(p=>p.employeeId===id)&&!e.uid?delB('employees',id):'')}
 
 function hoursForm(id){const e=byId('employees',id);
-  sheet('Log hours: '+esc(e.name),`${shiftFields('h',today())}${inp('hNote','Note (optional)','')}<p class="note" id="hSum" style="margin:0"></p>`,
-  async()=>{const s=shift(val('hStart'),val('hEnd'),val('hBreak'));if(!s.ok||!val('hDate')){(!val('hDate')?$('#hDate'):!val('hStart')?$('#hStart'):$('#hEnd')).focus();wireShift('h','hSum',pay);return false}
+  sheet('Log hours: '+esc(e.name),`${shiftFields('h',today())}${inp('hNote','Note','','text','placeholder="What they worked on" required')}<p class="note" id="hSum" style="margin:0"></p>`,
+  async()=>{const s=shift(val('hStart'),val('hEnd'),val('hBreak'));if(!s.ok||!val('hDate')||!val('hNote')){(!val('hDate')?$('#hDate'):!val('hStart')?$('#hStart'):!s.ok?$('#hEnd'):$('#hNote')).focus();wireShift('h','hSum',pay);if(s.ok&&!val('hNote')){$('#hSum').textContent='Add a note about what they worked on.';$('#hSum').classList.add('neg')}return false}
     return!!await save('time',{employeeId:id,date:val('hDate'),start:val('hStart'),end:val('hEnd'),brk:s.brk,hours:s.hours,rate:rateOn(e,val('hDate')),note:val('hNote')})});
   const pay=s=>`Paid at ${money2(rateOn(e,val('hDate')))}/hr`+(s?` · adds ${money2(s.hours*rateOn(e,val('hDate')))} to the balance.`:'.');
   $('#f').noValidate=true;wireShift('h','hSum',pay)}
@@ -512,7 +512,7 @@ async function approve(rid){const r=byId('requests',rid),pick=val('rq-'+rid);let
 document.addEventListener('submit',async ev=>{ev.preventDefault();const f=ev.target;
   if(f.id==='reqForm'){const n=val('rqName');if(!n){$('#rqName').focus();return}const{error}=await sb.from('requests').insert({user_id:uid,name:n,email:session?.user?.email||null});if(error)fail(error);else load();return}
   if(f.id==='myHours'){const s=shift(val('mhStart'),val('mhEnd'),val('mhBreak'));
-    if(!s.ok||!val('mhDate')){const c=$('#mhCalc');c.textContent=!val('mhDate')?'Enter the date.':s.msg;c.classList.add('neg');(!val('mhDate')?$('#mhDate'):!val('mhStart')?$('#mhStart'):$('#mhEnd')).focus();return}
+    if(!s.ok||!val('mhDate')||!val('mhNote')){const c=$('#mhCalc');c.textContent=!val('mhDate')?'Enter the date.':!s.ok?s.msg:'Add a note about what you worked on.';c.classList.add('neg');(!val('mhDate')?$('#mhDate'):!val('mhStart')?$('#mhStart'):!s.ok?$('#mhEnd'):$('#mhNote')).focus();return}
     const b=f.querySelector('[type=submit]');b.disabled=true;
     const{error}=await sb.from('hours').insert({user_id:uid,date:val('mhDate'),start_time:val('mhStart'),end_time:val('mhEnd'),break_minutes:s.brk,hours:s.hours,note:val('mhNote')});
     b.disabled=false;if(error){fail(error);return}document.activeElement?.blur();f.reset();load();return}
