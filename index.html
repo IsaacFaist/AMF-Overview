@@ -431,7 +431,7 @@ function staffView(){
    </tbody></table></div>`:'<p class="note">No hours logged yet.</p>'}</div>`}
 
 /* ---------- forms ---------- */
-function sheet(title,body,submit,delBtn){$('#sheet').innerHTML=`<h2>${title}</h2><form id="f">${body}<div class="foot"><div>${delBtn||''}</div><div class="seg"><button type="button" data-a="close">Cancel</button><button class="pri" type="submit">Save</button></div></div></form>`;
+function sheet(title,body,submit,delBtn,okLabel,okClass){$('#sheet').innerHTML=`<h2>${title}</h2><form id="f">${body}<div class="foot"><div>${delBtn||''}</div><div class="seg"><button type="button" data-a="close">Cancel</button><button class="${okClass||'pri'}" type="submit">${okLabel||'Save'}</button></div></div></form>`;
   onSubmit=submit;$('#scrim').hidden=false;setTimeout(()=>$('#f input:not([type=checkbox]):not([disabled]),#f select')?.focus(),30)}
 function closeSheet(){$('#scrim').hidden=true;onSubmit=null}
 const val=id=>$('#'+id)?.value.trim()??'';
@@ -490,7 +490,25 @@ function empForm(id){const e=id?byId('employees',id):{};
     const access=e.uid?!!val('eAccess'):undefined;const rec={...e,id,name:val('eName'),phone:val('ePhone'),rate,rates};if(e.uid)rec.access=access;
     const nid=await save('employees',rec);if(!nid)return false;rec.id=nid;
     if(e.uid){if(access)await syncStaff(rec);else await del('staff',e.uid)}},
-  id&&!S.time.some(t=>t.employeeId===id)&&!S.payments.some(p=>p.employeeId===id)&&!e.uid?delB('employees',id):'')}
+  id?`<button type="button" class="warn" data-a="delEmp" data-id="${esc(id)}">Delete employee</button>`:'')}
+
+function delEmpForm(id){const e=byId('employees',id);if(!e)return;const s=empStats(e);
+  const own=S.time.filter(x=>x.employeeId===id),app=e.uid?(S.ehours[e.uid]||[]):[],pays=S.payments.filter(x=>x.employeeId===id);
+  sheet('Delete '+esc(e.name)+'?',`<p style="margin:0">This permanently removes ${esc(e.name)} and their whole history. It can't be undone.</p>
+  <div class="panel" style="padding:12px 14px"><div class="line" style="border:0;padding-top:0"><span>Hour entries</span><b>${own.length+app.length} (${hrs(s.hours)} hours)</b></div>
+  <div class="line"><span>Payments</span><b>${pays.length} (${money2(s.paid)})</b></div><div class="line"><span>Lifetime earnings</span><b>${money2(s.earned)}</b></div>
+  ${e.uid?'<div class="line"><span>App access</span><b>Removed</b></div>':''}</div>
+  ${s.owed>0.004?`<p class="neg" style="margin:0">${esc(e.name)} is still owed ${money2(s.owed)}. Pay them first if you need a record of it.</p>`:''}
+  ${s.t.length||pays.length?'<p class="note" style="margin:0">To keep their history instead, edit them and set App access to “Access removed”, or download a backup first (bottom of the Employees page).</p>':''}
+  <label>Type <b style="color:var(--ink)">${esc(e.name)}</b> to confirm<input id="dConfirm" autocomplete="off"></label>`,
+  async()=>{if(val('dConfirm').toLowerCase()!==String(e.name).trim().toLowerCase()){$('#dConfirm').focus();$('#dConfirm').select();return false}
+    const steps=[],chunk=(col,ids)=>{for(let i=0;i<ids.length;i+=100)steps.push(()=>sb.from('records').delete().eq('col',col).in('id',ids.slice(i,i+100)))};
+    chunk('time',own.map(x=>x.id));chunk('payments',pays.map(x=>x.id));
+    if(e.uid)steps.push(()=>sb.from('hours').delete().eq('user_id',e.uid),()=>sb.from('staff').delete().eq('user_id',e.uid),()=>sb.from('requests').delete().eq('user_id',e.uid));
+    for(const st of steps){const{error}=await st();if(error){fail(error,'Could not delete');return false}}
+    const{error}=await sb.from('records').delete().eq('col','employees').eq('id',id);if(error){fail(error,'Could not delete');return false}
+    S.employees=S.employees.filter(x=>x.id!==id);S.time=S.time.filter(x=>x.employeeId!==id);S.payments=S.payments.filter(x=>x.employeeId!==id);if(e.uid)delete S.ehours[e.uid];
+    if(openEmp===id)openEmp=null;render();refresh()},'','Delete employee','warn')}
 
 function hoursForm(id){const e=byId('employees',id);
   sheet('Log hours: '+esc(e.name),`${shiftFields('h',today())}${inp('hNote','Note','','text','placeholder="What they worked on" required')}<p class="note" id="hSum" style="margin:0"></p>`,
@@ -531,7 +549,7 @@ document.addEventListener('click',async ev=>{const t=ev.target.closest('[data-a]
   case'newPart':partForm();break;case'editPart':partForm(id);break;
   case'qty':{const p=byId('parts',id);await save('parts',{...p,qty:Math.max(0,num(p.qty)+num(t.dataset.d))});break}
   case'newModel':modelForm();break;case'editModel':modelForm(id);break;case'build':buildForm(id);break;
-  case'newEmp':empForm();break;case'editEmp':empForm(id);break;case'logHours':hoursForm(id);break;case'pay':payForm(id);break;
+  case'newEmp':empForm();break;case'delEmp':delEmpForm(id);break;case'editEmp':empForm(id);break;case'logHours':hoursForm(id);break;case'pay':payForm(id);break;
   case'openEmp':openEmp=id;render();break;case'closeEmp':openEmp=null;render();break;
   case'approve':t.disabled=true;await approve(id);break;
   case'del':case'delRow':case'decline':{const key=a+(t.dataset.c||'')+'/'+id;if(armed!==key){armed=key;const old=t.textContent;t.textContent='Confirm';setTimeout(()=>{if(armed===key){armed=null;if(t.isConnected)t.textContent=old}},3500);break}
