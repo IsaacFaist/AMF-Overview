@@ -4,7 +4,7 @@
 //
 // Deploy: Supabase dashboard > Edge Functions > Deploy a new function > Via editor,
 // name it "assistant", paste this file. Add the secret ANTHROPIC_API_KEY under
-// Edge Functions > Secrets. Turn "Verify JWT" off for this function: it checks the
+// Edge Functions > Secrets (optional: ASSISTANT_MODEL to pick a model). Turn "Verify JWT" off for this function: it checks the
 // caller itself (signed in AND the owner) below.
 import Anthropic from "npm:@anthropic-ai/sdk";
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -110,11 +110,12 @@ Deno.serve(async (req) => {
   const client = new Anthropic({ apiKey: key });
 
   try {
-    const msg = await client.beta.messages.create({
-      model: "claude-opus-5-5",
+    const msg = await client.messages.create({
+      // Haiku 5.5 is plenty for matching a short summary to your records, at a
+      // fraction of a cent per use. To use another model, add a secret named
+      // ASSISTANT_MODEL (for example claude-sonnet-5-5); no code change needed.
+      model: Deno.env.get("ASSISTANT_MODEL") || "claude-haiku-5-5",
       max_tokens: 16000,
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default",
       output_config: { effort: "medium", format: { type: "json_schema", schema: SCHEMA } },
       system: SYSTEM,
       messages: [{
