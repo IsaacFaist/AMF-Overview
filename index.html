@@ -36,7 +36,7 @@ header{background:var(--panel);border-bottom:1px solid var(--line)}
 .sync{font-size:13px;color:var(--mute)}
 .sync.err{color:var(--bad)}
 nav{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none}
-nav a{font-size:14px;font-weight:500;padding:10px 14px;color:var(--mute);text-decoration:none;border-bottom:2px solid transparent;white-space:nowrap}
+nav a{flex:none;font-size:14px;font-weight:500;padding:10px 14px;color:var(--mute);text-decoration:none;border-bottom:2px solid transparent;white-space:nowrap}
 nav a:hover{color:var(--ink)}
 nav a.on{color:var(--ink);border-color:var(--acc)}
 main{padding-block:24px 80px}
@@ -168,8 +168,8 @@ header{padding-top:env(safe-area-inset-top,0px)}
 
 <div id="app" hidden>
 <header><div class="wrap">
-  <div class="top"><p class="brand" id="brand">AMF Overview</p><div class="right"><span class="sync" id="sync">Connecting…</span><button class="sm link" data-a="signout">Sign out</button></div></div>
-  <nav id="nav"><a href="#overview">Overview</a><a href="#batches">Batches</a><a href="#customers">Customers</a><a href="#inventory">Inventory</a><a href="#employees">Employees</a></nav>
+  <div class="top"><p class="brand" id="brand">AMF Overview</p><div class="right"><span class="sync" id="sync">Connecting…</span><button class="sm" data-a="ai" id="aiBtn" hidden>Assistant</button><button class="sm link" data-a="signout">Sign out</button></div></div>
+  <nav id="nav"><a href="#overview">Overview</a><a href="#batches">Batches</a><a href="#customers">Customers</a><a href="#inventory">Inventory</a><a href="#supply">Alex &amp; orders</a><a href="#employees">Employees</a></nav>
 </div></header>
 <main class="wrap" id="main"></main>
 </div>
@@ -179,10 +179,10 @@ header{padding-top:env(safe-area-inset-top,0px)}
 <script src="config.js"></script>
 <script>
 {
-const COLS=['customers','batches','parts','models','builds','employees','time','payments'];
+const COLS=['customers','batches','parts','models','builds','employees','time','payments','orders','fab','alexpay','settings'];
 const S={ehours:{},requests:[]};COLS.forEach(c=>S[c]=[]);
 let sb=null,session=null,role=null,uid=null,me={staff:null,req:null,hours:[]},dl=true;
-let ready=false,chan=null,refreshT=null,filt='house',openEmp=null,openCust=null,armed=null,onSubmit=null,authMode='signin';
+let note='',noteT=null,ready=false,chan=null,refreshT=null,filt='house',openEmp=null,openCust=null,armed=null,onSubmit=null,authMode='signin';
 const WORK=['Full polish','Lip polish','Brushed finish','Strip & refinish','Clear coat','Ceramic coat','Curb rash repair','Straighten'];
 const STAT={received:'Received',progress:'In progress',ready:'Ready for pickup',picked:'Picked up'};
 const NEXT={received:'progress',progress:'ready',ready:'picked'};
@@ -254,14 +254,36 @@ function entriesFor(e){const own=S.time.filter(x=>x.employeeId===e.id).map(x=>({
 function empStats(e){const t=entriesFor(e),p=S.payments.filter(x=>x.employeeId===e.id),wk=weekStart();
   const earned=t.reduce((a,x)=>a+num(x.hours)*x.rate,0),paid=p.reduce((a,x)=>a+num(x.amount),0);
   return{t,p,earned,paid,owed:earned-paid,hours:t.reduce((a,x)=>a+num(x.hours),0),week:t.filter(x=>x.date>=wk).reduce((a,x)=>a+num(x.hours),0)}}
-const LOCS=[['ordered','On order'],['shop','At my shop'],['alex',"At Alex's"]],LOCNAME=Object.fromEntries(LOCS);
-const locOf=p=>({ordered:num(p?.loc?.ordered),shop:p?.loc?num(p.loc.shop):num(p?.qty),alex:num(p?.loc?.alex)});
-const onHand=p=>{const l=locOf(p);return l.shop+l.alex};
-const withLoc=(p,l)=>{const c={ordered:Math.max(0,num(l.ordered)),shop:Math.max(0,num(l.shop)),alex:Math.max(0,num(l.alex))};return{...p,loc:c,qty:c.shop+c.alex}};
-const isLow=p=>num(p.reorder)>0&&onHand(p)+locOf(p).ordered<=num(p.reorder);
+/* stock: the shop count is stored on the part; "on order", "at Alex's" and "coming back" come from open orders and Alex jobs */
+const setting=()=>S.settings.find(x=>x.id==='main')||{};
+const fabRate=()=>{const r=setting().fabRate;return r==null||r===''?75:num(r)};
+const fmtN=n=>(+num(n).toFixed(2)).toLocaleString('en-US');
+const unitOf=p=>p?.unit&&!/^(each|ea|pcs?)$/i.test(p.unit)?' '+p.unit:'';
+const qtyTxt=(p,q)=>fmtN(q)+unitOf(p);
+const shopOf=p=>p?.loc?num(p.loc.shop):num(p?.qty);
+const legacy=p=>({ordered:num(p?.loc?.ordered),alex:num(p?.loc?.alex)});
+const withShop=(p,n)=>{n=Math.max(0,Math.round(num(n)*1000)/1000);return{...p,loc:{...(p.loc||{}),shop:n},qty:n}};
+const lineLeft=l=>Math.max(0,num(l.qty)-num(l.got));
+const orderDone=o=>!(o.lines||[]).some(l=>lineLeft(l)>0);
+const openOrders=()=>S.orders.filter(o=>!orderDone(o)).sort((a,b)=>(a.eta||a.date||'').localeCompare(b.eta||b.date||''));
+const jobGot=j=>(j.got||[]).reduce((a,x)=>a+num(x.units),0);
+const jobLeft=j=>Math.max(0,num(j.units)-jobGot(j));
+const openJobs=()=>S.fab.filter(j=>jobLeft(j)>0).sort((a,b)=>(a.sent||'').localeCompare(b.sent||'')||num(a.no)-num(b.no));
+function alexStats(){const ch=S.fab.flatMap(j=>(j.got||[]).map(g=>({...g,job:j,amount:num(g.units)*num(j.rate)})));
+  const charged=ch.reduce((a,x)=>a+x.amount,0),paid=S.alexpay.reduce((a,x)=>a+num(x.amount),0);
+  return{ch,charged,paid,owed:charged-paid,units:openJobs().reduce((a,j)=>a+jobLeft(j),0)}}
+let FLv=null;
+function fl(){if(FLv)return FLv;const f={},g=id=>f[id]||(f[id]={ordered:0,alex:0,coming:0}),out=setting().outputs||[];
+  S.orders.forEach(o=>(o.lines||[]).forEach(l=>g(l.partId).ordered+=lineLeft(l)));
+  S.fab.forEach(j=>{const left=jobLeft(j);if(!left)return;const share=num(j.units)?left/num(j.units):1;
+    (j.materials||[]).forEach(m=>g(m.partId).alex+=num(m.qty)*share);out.forEach(o=>g(o.partId).coming+=num(o.qty)*left)});
+  return FLv=f}
+const locOf=p=>{const f=fl()[p?.id]||{},l=legacy(p);return{shop:shopOf(p),ordered:num(f.ordered)+l.ordered,alex:num(f.alex)+l.alex,coming:num(f.coming)}};
+const onHand=p=>shopOf(p);
+const isLow=p=>{const l=locOf(p);return num(p.reorder)>0&&l.shop+l.ordered+l.coming<=num(p.reorder)};
 function buildable(m){const items=(m.items||[]).filter(i=>num(i.qty)>0);if(!items.length)return{n:0,nAll:0,limit:null,rows:[],cost:0};
-  let n=Infinity,nAll=Infinity,limit=null;const rows=items.map(i=>{const p=byId('parts',i.partId),l=locOf(p),have=p?l.shop+l.alex:0,can=Math.floor(have/num(i.qty));
-    nAll=Math.min(nAll,Math.floor((have+(p?l.ordered:0))/num(i.qty)));if(can<n){n=can;limit=p}return{i,p,have,can,l}});
+  let n=Infinity,nAll=Infinity,limit=null;const rows=items.map(i=>{const p=byId('parts',i.partId),l=p?locOf(p):{shop:0,ordered:0,alex:0,coming:0},have=l.shop,can=Math.floor(have/num(i.qty)+1e-9);
+    nAll=Math.min(nAll,Math.floor((have+l.ordered+l.coming)/num(i.qty)+1e-9));if(can<n){n=can;limit=p}return{i,p,have,can,l}});
   return{n,nAll,limit,rows,cost:rows.reduce((a,r)=>a+num(r.p?.cost)*num(r.i.qty),0)}}
 function dueState(b){if(b.status==='picked')return['picked','Out '+fmtD(b.pickedUp)];if(b.status==='ready')return['ready','Ready'];if(!b.due)return['received','No due date'];const d=days(today(),b.due);
   if(d<0)return['late',plural(-d,'day')+' overdue'];if(d==0)return['late','Due today'];if(d<=3)return['soon','Due in '+plural(d,'day')];return['received','Due '+fmtD(b.due)]}
@@ -283,15 +305,16 @@ async function load(){
       const[st,rq,hrs]=await Promise.all([sb.from('staff').select('*').eq('user_id',uid).maybeSingle(),sb.from('requests').select('*').eq('user_id',uid).maybeSingle(),all(()=>sb.from('hours').select('*').eq('user_id',uid).order('id'))]);
       if(st.error)throw st.error;me.staff=st.data;me.req=rq.data;me.hours=hrs.map(hourRow);
     }
-    ready=true;setSync('Saved · synced');render();
+    ready=true;setSync(note||'Saved · synced');render();
   }catch(e){fail(e,'Could not load data')}}
 const refresh=()=>{clearTimeout(refreshT);refreshT=setTimeout(load,250)};
 async function save(col,obj){const{id,...data}=obj;const nid=id||newId();data.updated=Date.now();
   const{error}=await sb.from('records').upsert({col,id:nid,data,updated_at:new Date().toISOString()});
   if(error){fail(error);return}
-  const i=S[col].findIndex(x=>x.id===nid),rec={...data,id:nid};if(i>=0)S[col][i]=rec;else S[col].push(rec);render();refresh();return nid}
+  FLv=null;const i=S[col].findIndex(x=>x.id===nid),rec={...data,id:nid};if(i>=0)S[col][i]=rec;else S[col].push(rec);render();refresh();return nid}
 async function del(kind,id){let q;
   if(kind==='models'){const docs=(byId('models',id)?.docs||[]).map(d=>d.path);if(docs.length){const{error}=await sb.storage.from(BUCKET).remove(docs);if(error){fail(error,'Could not delete its documents');return}}}
+  if(kind==='fab'){const j=byId('fab',id);if(j&&!jobGot(j))for(const m of j.materials||[]){const p=byId('parts',m.partId);if(p&&!await save('parts',withShop(p,shopOf(p)+num(m.qty))))return}}
   if(kind==='staff')q=sb.from('staff').delete().eq('user_id',id);
   else if(kind==='requests')q=sb.from('requests').delete().eq('user_id',id);
   else if(kind==='hours')q=sb.from('hours').delete().eq('id',id);
@@ -301,13 +324,13 @@ async function del(kind,id){let q;
 async function start(u){
   uid=u.id;session={user:u};setSync('Loading…');
   const{data:adm}=await sb.from('admins').select('user_id').eq('user_id',uid).maybeSingle();
-  role=adm?'admin':'staff';document.body.dataset.role=role;$('#nav').hidden=role!=='admin';
+  role=adm?'admin':'staff';document.body.dataset.role=role;$('#nav').hidden=role!=='admin';$('#aiBtn').hidden=role!=='admin';
   if(role!=='admin')$('#brand').innerHTML='AMF Overview<small>My hours</small>';
   showApp();await load();
   if(chan)sb.removeChannel(chan);
   chan=sb.channel('amf-'+uid).on('postgres_changes',{event:'*',schema:'public'},refresh).subscribe();
 }
-function stop(){if(chan){sb.removeChannel(chan);chan=null}role=null;uid=null;ready=false;COLS.forEach(c=>S[c]=[]);S.ehours={};S.requests=[];me={staff:null,req:null,hours:[]};$('#brand').textContent='AMF Overview';openEmp=openCust=null}
+function stop(){if(chan){sb.removeChannel(chan);chan=null}role=null;uid=null;ready=false;COLS.forEach(c=>S[c]=[]);S.ehours={};S.requests=[];me={staff:null,req:null,hours:[]};$('#brand').textContent='AMF Overview';$('#aiBtn').hidden=true;openEmp=openCust=null}
 async function boot(){
   const cfg=window.AMF_CONFIG||{};
   if(!window.supabase||!cfg.supabaseUrl||!cfg.supabaseAnonKey){$('#setup').hidden=false;return}
@@ -324,9 +347,9 @@ async function boot(){
 addEventListener('focus',()=>{if(ready)refresh()});
 
 /* ---------- views ---------- */
-const views={overview,batches,customers,inventory,employees};
+const views={overview,batches,customers,inventory,supply,employees};
 function route(){const h=location.hash.slice(1);return views[h]?h:'overview'}
-function render(){if($('#app').hidden)return;
+function render(){FLv=null;if($('#app').hidden)return;
   if(role==='staff'){if($('#myHours')?.contains(document.activeElement))return;$('#brand').innerHTML='AMF Overview<small>My hours</small>';$('#main').innerHTML=staffView();if($('#myHours'))wireShift('mh','mhCalc');return}
   const r=route();document.querySelectorAll('#nav a').forEach(a=>a.classList.toggle('on',a.getAttribute('href')==='#'+r));$('#main').innerHTML=views[r]()}
 
@@ -335,20 +358,26 @@ function overview(){
   const open=ih.filter(b=>b.status!=='ready'),late=open.filter(b=>b.due&&b.due<today()).length,week=open.filter(b=>b.due&&days(today(),b.due)<=7).length;
   const owed=S.employees.reduce((a,e)=>a+empStats(e).owed,0);
   const stands=S.models.map(m=>({m,b:buildable(m)}));
-  const low=S.parts.filter(isLow);
+  const low=S.parts.filter(isLow),ax=alexStats();
   return`<div class="figs">
    <div class="fig"><div class="l">Wheels in house</div><b>${wheels}</b><div class="s">${plural(ih.length,'batch','batches')}</div></div>
    <div class="fig"><div class="l">Job value in house</div><b>${money(val)}</b><div class="s">${ih.filter(b=>b.status==='ready').length} ready for pickup</div></div>
    <div class="fig"><div class="l">Due in 7 days</div><b class="${late?'bad':''}">${week}</b><div class="s">${late?late+' overdue':'none overdue'}</div></div>
    <div class="fig"><div class="l">Owed to employees</div><b>${money2(owed)}</b><div class="s">${plural(S.employees.length,'employee')}</div></div>
+   <div class="fig"><div class="l">Owed to Alex</div><b>${money2(ax.owed)}</b><div class="s">${plural(ax.units,'unit')} in progress</div></div>
    <div class="fig"><div class="l">Stands buildable</div><b>${stands.length?stands.reduce((a,s)=>a+s.b.n,0):'—'}</b><div class="s">from current stock</div></div>
   </div>
   ${S.requests.length?`<div class="panel" style="margin-bottom:16px"><div class="bar" style="margin:0"><span>${plural(S.requests.length,'employee is','employees are')} waiting for app access.</span><a href="#employees"><button class="sm">Review</button></a></div></div>`:''}
   <div class="panel"><div class="bar"><h3 style="margin:0">Due board</h3><button class="pri sm" data-a="newBatch">Check in wheels</button></div>${board(ih)}</div>
   <div class="cols">
-   <div class="panel"><h3>Stand builds</h3>${stands.length?stands.map(({m,b})=>`<div class="line"><div>${esc(m.name)}<div class="sub">${b.limit?'Limited by '+esc(b.limit.name):'No parts list yet'}${b.nAll>b.n?' · '+(b.nAll-b.n)+' more once orders arrive':''}</div></div><b>${b.n} buildable</b></div>`).join(''):'<p class="note">Add a stand model and its parts list on the Inventory page.</p>'}</div>
-   <div class="panel"><h3>Low stock</h3>${low.length?low.map(p=>`<div class="line"><div>${esc(p.name)}<div class="sub">Reorder at ${num(p.reorder)}</div></div><b class="neg">${onHand(p)} on hand${locOf(p).ordered?' · '+locOf(p).ordered+' on order':''}</b></div>`).join(''):'<p class="note">No parts at or below their reorder point.</p>'}</div>
-  </div>`}
+   <div class="panel"><h3>Stand builds</h3>${stands.length?stands.map(({m,b})=>`<div class="line"><div>${esc(m.name)}<div class="sub">${b.limit?'Limited by '+esc(b.limit.name):'No parts list yet'}${b.nAll>b.n?' · '+(b.nAll-b.n)+' more once orders and Alex\'s units arrive':''}</div></div><b>${b.n} buildable</b></div>`).join(''):'<p class="note">Add a stand model and its parts list on the Inventory page.</p>'}</div>
+   <div class="panel"><h3>Low stock</h3>${low.length?low.map(p=>`<div class="line"><div>${esc(p.name)}<div class="sub">Reorder at ${num(p.reorder)}</div></div><b class="neg">${qtyTxt(p,onHand(p))} at shop${locOf(p).ordered?' · '+fmtN(locOf(p).ordered)+' on order':''}</b></div>`).join(''):'<p class="note">No parts at or below their reorder point.</p>'}</div>
+  </div>${comingIn()}`}
+function comingIn(){const js=openJobs(),os=openOrders();if(!js.length&&!os.length)return'';
+  const st=d=>{if(!d)return'<span class="sub">No date</span>';const n=days(today(),d);return`<span class="pill p-${n<0?'late':n<=3?'soon':'received'}">${n<0?plural(-n,'day')+' late':n==0?'Due today':'Due '+fmtD(d)}</span>`};
+  return`<div class="panel" style="margin-top:16px"><div class="bar"><h3 style="margin:0">Coming in</h3><a href="#supply"><button class="sm">Alex &amp; orders</button></a></div>
+  ${js.map(j=>`<div class="line"><div>Alex job #${num(j.no)} · ${plural(jobLeft(j),'unit')} left<div class="sub">Sent ${fmtD(j.sent)} · ${STAGE[j.stage]||'At Alex\'s'}</div></div>${st(j.due)}</div>`).join('')}
+  ${os.map(o=>`<div class="line"><div>${esc(o.supplier||'Supplier order')}<div class="sub">${esc(orderItems(o,true))}</div></div>${st(o.eta)}</div>`).join('')}</div>`}
 
 function board(ih){
   if(!ih.length)return`<div class="empty"><b>No wheels in house</b>Check in a customer's wheels and each batch appears here, from drop-off to due date.</div>`;
@@ -395,8 +424,8 @@ function inventory(){
   return`<div class="bar"><h2>Wheel stands</h2><button class="pri" data-a="newModel">Add stand model</button></div>
   ${S.models.length?S.models.map(m=>{const b=buildable(m);return`<div class="panel model"><div class="mhead"><div><h3 style="margin:0 0 2px">${esc(m.name)}</h3>
    <div class="sub">${b.rows.length?`Parts cost ${money2(b.cost)} per stand${num(m.price)?` · Sale price ${money2(num(m.price))} · Margin ${money2(num(m.price)-b.cost)}`:''}`:'No parts list yet'}</div></div>
-   <div class="seg"><span class="can">${b.n}<small>can be built${b.limit?' · limited by '+esc(b.limit.name):''}${b.nAll>b.n?' · '+(b.nAll-b.n)+' more once orders arrive':''}</small></span><button class="sm" data-a="editModel" data-id="${esc(m.id)}">Edit parts list</button><button class="sm pri" data-a="build" data-id="${esc(m.id)}" ${b.n?'':'disabled'}>Record build</button></div></div>
-   ${b.rows.length?`<div class="scroll"><table class="stack"><thead><tr><th>Part</th><th class="n">Per stand</th><th class="n">On hand</th><th class="n">On order</th><th class="n">Enough for</th><th class="n">Needed for one more</th></tr></thead><tbody>${b.rows.map(r=>`<tr><td data-l="Part">${esc(r.p?.name||'Missing part')}</td><td class="n" data-l="Per stand">${num(r.i.qty)}</td><td class="n" data-l="On hand">${r.have}</td><td class="n" data-l="On order">${r.l.ordered||'—'}</td><td class="n ${r.can===b.n?'neg':''}" data-l="Enough for">${r.can}</td><td class="n" data-l="Needed for one more">${Math.max(0,(b.n+1)*num(r.i.qty)-r.have)||'—'}</td></tr>`).join('')}</tbody></table></div>`:''}
+   <div class="seg"><span class="can">${b.n}<small>can be built${b.limit?' · limited by '+esc(b.limit.name):''}${b.nAll>b.n?' · '+(b.nAll-b.n)+' more once orders and Alex\'s units arrive':''}</small></span><button class="sm" data-a="editModel" data-id="${esc(m.id)}">Edit parts list</button><button class="sm pri" data-a="build" data-id="${esc(m.id)}" ${b.n?'':'disabled'}>Record build</button></div></div>
+   ${b.rows.length?`<div class="scroll"><table class="stack"><thead><tr><th>Part</th><th class="n">Per stand</th><th class="n">At my shop</th><th class="n">Coming in</th><th class="n">Enough for</th><th class="n">Needed for one more</th></tr></thead><tbody>${b.rows.map(r=>`<tr><td data-l="Part">${esc(r.p?.name||'Missing part')}</td><td class="n" data-l="Per stand">${num(r.i.qty)}</td><td class="n" data-l="At my shop">${fmtN(r.have)}</td><td class="n" data-l="Coming in">${r.l.ordered+r.l.coming?fmtN(r.l.ordered+r.l.coming):'—'}</td><td class="n ${r.can===b.n?'neg':''}" data-l="Enough for">${r.can}</td><td class="n" data-l="Needed for one more">${(t=>t>0?fmtN(t):'—')(Math.max(0,(b.n+1)*num(r.i.qty)-r.have))}</td></tr>`).join('')}</tbody></table></div>`:''}
    ${docsBlock(m)}</div>`}).join(''):`<div class="empty"><b>No stand models yet</b>Add a model, then list the parts it takes to build one. The app works out how many you can build.</div>`}
   <div class="bar" style="margin-top:32px"><h2>Parts in stock</h2><button class="pri" data-a="newPart">Add part</button></div>
   ${partsTable()}
@@ -426,33 +455,173 @@ function employees(){
 
 /* ---------- parts by location ---------- */
 let pfilt='all';
+const PLOCS=[['shop','At my shop'],['ordered','On order'],['alex',"At Alex's"],['coming','Coming from Alex']];
 function partsTable(){
-  if(!S.parts.length)return`<div class="empty"><b>No parts yet</b>Add each part you stock for stands, and where it is: on order, at your shop, or at Alex's.</div>`;
+  if(!S.parts.length)return`<div class="empty"><b>No parts yet</b>Add each part and raw material you stock, or create them while entering a supplier order.</div>`;
   const used=id=>S.models.filter(m=>(m.items||[]).some(i=>i.partId===id)).map(m=>esc(m.name)).join(', ');
-  const all=[...S.parts].sort((a,b)=>String(a.name).localeCompare(b.name));
-  const cnt=k=>k==='all'?all.length:all.filter(p=>locOf(p)[k]>0).length;
-  const list=pfilt==='all'?all:all.filter(p=>locOf(p)[pfilt]>0);
-  const tot=k=>S.parts.reduce((a,p)=>a+locOf(p)[k]*num(p.cost),0);
-  const cell=(p,k)=>{const v=locOf(p)[k];let extra='';
-    if(k==='ordered'&&v&&p.eta){const late=p.eta<today();extra=`<div class="sub ${late?'neg':''}">${late?'was due':'due'} ${fmtD(p.eta)}</div>`}
-    return`<td class="n ${pfilt===k?'hl':''}" data-l="${LOCNAME[k]}"><span>${v?`<b style="font-weight:500">${v}</b>`:'<span class="sub">—</span>'}${extra}</span></td>`};
-  return`<div class="bar"><div class="tabs">${[['all','All'],...LOCS].map(([k,l])=>`<button class="${pfilt===k?'on':''}" data-a="pfilt" data-id="${k}">${l} <span class="sub">${cnt(k)}</span></button>`).join('')}</div>
-  <span class="note">Value: ${money2(tot('shop'))} at shop · ${money2(tot('alex'))} at Alex's · ${money2(tot('ordered'))} on order</span></div>
-  <div class="panel">${list.length?`<div class="scroll"><table class="stack"><thead><tr><th>Part</th>${LOCS.map(([k,l])=>`<th class="n ${pfilt===k?'hl':''}">${l}</th>`).join('')}<th class="n">Unit cost</th><th>Used in</th><th></th></tr></thead><tbody>
-  ${list.map(p=>{const l=locOf(p),low=isLow(p);return`<tr><td data-l="Part"><span>${esc(p.name)}${low?' <span class="pill p-late">Low</span>':''}<div class="sub">${esc([p.sku,p.supplier].filter(Boolean).join(' · '))}</div></span></td>
-   ${LOCS.map(([k])=>cell(p,k)).join('')}<td class="n" data-l="Unit cost">${num(p.cost)?money2(num(p.cost)):'—'}</td><td data-l="Used in"><span class="sub">${used(p.id)||'—'}</span></td>
-   <td class="a">${l.ordered?`<button class="sm" data-a="receive" data-id="${esc(p.id)}">Receive</button> `:''}<button class="sm" data-a="move" data-id="${esc(p.id)}">Move</button> <button class="sm link" data-a="editPart" data-id="${esc(p.id)}">Edit</button></td></tr>`}).join('')}
-  </tbody></table></div><p class="note" style="margin:12px 0 0">Stands are built from what's at your shop and at Alex's. Parts marked Low are at or below their reorder point, counting what's on order.</p>`
-  :`<div class="empty"><b>Nothing ${({ordered:'on order',shop:'at your shop',alex:"at Alex's"})[pfilt]}</b>Parts show here when they have a count in this place.</div>`}</div>`}
+  const all=[...S.parts].sort((a,b)=>String(a.name).localeCompare(b.name)),L=new Map(all.map(p=>[p.id,locOf(p)]));
+  const has=(p,k)=>k==='alex'?L.get(p.id).alex+L.get(p.id).coming>0:L.get(p.id)[k]>0;
+  const list=pfilt==='all'?all:all.filter(p=>has(p,pfilt)),tot=k=>all.reduce((a,p)=>a+L.get(p.id)[k]*num(p.cost),0);
+  const old=all.filter(p=>legacy(p).ordered||legacy(p).alex);
+  const cell=(p,k)=>{const v=L.get(p.id)[k];return`<td class="n ${pfilt===k||(pfilt==='alex'&&k==='coming')?'hl':''}" data-l="${PLOCS.find(x=>x[0]===k)[1]}">${v?`<b style="font-weight:500">${qtyTxt(p,v)}</b>`:'<span class="sub">—</span>'}</td>`};
+  return`${old.length?`<div class="panel" style="margin-bottom:14px"><div class="bar" style="margin:0"><span>On order and at Alex's are now tracked as supplier orders and Alex jobs. ${plural(old.length,'part has','parts have')} counts entered the old way.</span><button class="sm pri" data-a="migrate">Convert</button></div></div>`:''}
+  <div class="bar"><div class="tabs">${[['all','All'],['shop','At my shop'],['ordered','On order'],['alex',"At Alex's"]].map(([k,l])=>`<button class="${pfilt===k?'on':''}" data-a="pfilt" data-id="${k}">${l} <span class="sub">${k==='all'?all.length:all.filter(p=>has(p,k)).length}</span></button>`).join('')}</div>
+  <span class="note">Value: ${money2(tot('shop'))} at shop · ${money2(tot('ordered'))} on order · ${money2(tot('alex'))} raw material at Alex's</span></div>
+  <div class="panel">${list.length?`<div class="scroll"><table class="stack"><thead><tr><th>Part</th>${PLOCS.map(([k,l])=>`<th class="n ${pfilt===k||(pfilt==='alex'&&k==='coming')?'hl':''}">${l}</th>`).join('')}<th class="n">Unit cost</th><th>Used in</th><th></th></tr></thead><tbody>
+  ${list.map(p=>`<tr><td data-l="Part"><span>${esc(p.name)}${isLow(p)?' <span class="pill p-late">Low</span>':''}<div class="sub">${esc([p.unit&&unitOf(p)?'per '+p.unit:'',p.sku,p.supplier].filter(Boolean).join(' · '))}</div></span></td>
+   ${PLOCS.map(([k])=>cell(p,k)).join('')}<td class="n" data-l="Unit cost">${num(p.cost)?money2(num(p.cost)):'—'}</td><td data-l="Used in"><span class="sub">${used(p.id)||'—'}</span></td>
+   <td class="a"><button class="sm link" data-a="editPart" data-id="${esc(p.id)}">Edit</button></td></tr>`).join('')}
+  </tbody></table></div><p class="note" style="margin:12px 0 0">Stands are built from what's at your shop. On order and at Alex's come from the <a href="#supply" style="color:var(--acc)">Alex &amp; orders</a> page. Low means at or below the reorder point, counting what's coming in.</p>`
+  :`<div class="empty"><b>Nothing ${({shop:'at your shop',ordered:'on order',alex:"at Alex's"})[pfilt]}</b>Parts show here when they have a count in this place.</div>`}</div>`}
 
-function moveForm(id,from,to,qty){const p=byId('parts',id),l=locOf(p);from=from||(l.shop?'shop':l.alex?'alex':'ordered');to=to||(from==='shop'?'alex':'shop');
-  const opts=sel=>LOCS.map(([k,n])=>`<option value="${k}" ${k===sel?'selected':''}>${n} (${l[k]})</option>`).join('');
-  sheet((from==='ordered'&&to==='shop'?'Receive: ':'Move: ')+esc(p.name),`<div class="grid2"><label>From<select id="mvFrom">${opts(from)}</select></label><label>To<select id="mvTo">${opts(to)}</select></label>${inp('mvQty','How many',qty??l[from],'number','min="1" step="1"')}</div><p class="note" id="mvMsg" style="margin:0"></p>`,
-  async()=>{const f=val('mvFrom'),t=val('mvTo'),q=Math.floor(num(val('mvQty'))),cur=locOf(byId('parts',id));const msg=$('#mvMsg');msg.classList.add('neg');
-    if(f===t){msg.textContent='Pick two different places.';return false}
-    if(q<1){msg.textContent='Enter how many to move.';$('#mvQty').focus();return false}
-    if(q>cur[f]){msg.textContent=`Only ${cur[f]} ${LOCNAME[f].toLowerCase()}.`;$('#mvQty').focus();return false}
-    cur[f]-=q;cur[t]+=q;const rec=withLoc(byId('parts',id),cur);if(f==='ordered'&&!cur.ordered)rec.eta='';return!!await save('parts',rec)},'',from==='ordered'&&to==='shop'?'Receive':'Move')}
+/* ---------- Alex & supplier orders ---------- */
+const STAGE={sent:"At Alex's",progress:'In progress',ready:'Ready'},STAGENEXT={sent:'progress',progress:'ready'};
+const pname=id=>byId('parts',id)?.name||'Missing part';
+const orderItems=(o,left)=>(o.lines||[]).filter(l=>!left||lineLeft(l)>0).map(l=>qtyTxt(byId('parts',l.partId),left?lineLeft(l):num(l.qty))+' '+pname(l.partId)).join(', ');
+let jfilt='open',ofilt='open';
+function dueCell(d,done){if(done)return'<span class="pill p-picked">Done</span>';if(!d)return'<span class="sub">—</span>';const n=days(today(),d);return`<span class="pill p-${n<0?'late':n<=3?'soon':'received'}">${n<0?plural(-n,'day')+' late':n==0?'Today':fmtD(d)}</span>`}
+function supply(){const ax=alexStats(),st=setting(),rec=(st.recipe||[]).filter(r=>num(r.qty)>0),out=(st.outputs||[]).filter(r=>num(r.qty)>0);
+  const jobs=[...S.fab].filter(j=>jfilt==='all'||jobLeft(j)>0).sort((a,b)=>num(b.no)-num(a.no));
+  const ords=[...S.orders].filter(o=>ofilt==='all'||!orderDone(o)).sort((a,b)=>(b.date||'').localeCompare(a.date||''));
+  const hist=[...ax.ch.map(x=>({d:x.date,k:'c',x})),...S.alexpay.map(x=>({d:x.date,k:'p',x}))].sort((a,b)=>(b.d||'').localeCompare(a.d||''));
+  const tabs=(v,a)=>`<div class="tabs">${[['open','Open'],['all','All']].map(([k,l])=>`<button class="${v===k?'on':''}" data-a="${a}" data-id="${k}">${l}</button>`).join('')}</div>`;
+  return`<div class="bar"><h2>Alex &amp; orders</h2><div class="seg"><button data-a="newOrder">New supplier order</button><button class="pri" data-a="newJob">Send material to Alex</button></div></div>
+  <div class="figs">
+   <div class="fig"><div class="l">Owed to Alex</div><b class="${ax.owed>0.004?'bad':''}">${money2(ax.owed)}</b><div class="s">${money2(ax.charged)} charged · ${money2(ax.paid)} paid</div></div>
+   <div class="fig"><div class="l">Units at Alex's</div><b>${ax.units}</b><div class="s">${plural(openJobs().length,'open job')} · ${money2(fabRate())} per unit</div></div>
+   <div class="fig"><div class="l">Open supplier orders</div><b>${openOrders().length}</b><div class="s">${money2(openOrders().reduce((a,o)=>a+(o.lines||[]).reduce((b,l)=>b+lineLeft(l)*num(l.cost??byId('parts',l.partId)?.cost),0),0))} still to arrive</div></div>
+  </div>
+  ${!rec.length||!out.length?`<div class="panel" style="margin-bottom:16px"><div class="bar" style="margin:0"><span>${!rec.length?'Set the raw material one unit takes, so new jobs fill in what to send.':'Set which parts come back per unit (a frame and an upright), so receiving a job adds them to stock.'}</span><button class="sm pri" data-a="unitSetup">Set up a unit</button></div></div>`:''}
+  <div class="panel"><div class="bar"><h3 style="margin:0">Alex jobs</h3>${tabs(jfilt,'jfilt')}</div>
+  ${jobs.length?`<div class="scroll"><table class="stack"><thead><tr><th>Job</th><th class="n">Units</th><th>Material sent</th><th>Due</th><th>Stage</th><th class="n">Charge</th><th></th></tr></thead><tbody>
+  ${jobs.map(j=>{const left=jobLeft(j),got=jobGot(j);return`<tr><td data-l="Job"><span>#${num(j.no)}<div class="sub">Sent ${fmtD(j.sent)}</div></span></td>
+   <td class="n" data-l="Units"><span>${got?got+' of ':''}${num(j.units)}${got&&left?'<div class="sub">'+left+' left</div>':''}</span></td>
+   <td data-l="Material sent"><span class="sub">${esc((j.materials||[]).map(m=>qtyTxt(byId('parts',m.partId),m.qty)+' '+pname(m.partId)).join(', ')||'—')}</span></td>
+   <td data-l="Due">${dueCell(j.due,!left)}</td><td data-l="Stage">${left?STAGE[j.stage]||STAGE.sent:'Received'}</td>
+   <td class="n" data-l="Charge">${money2(num(j.units)*num(j.rate))}</td>
+   <td class="a">${left&&STAGENEXT[j.stage||'sent']?`<button class="sm link" data-a="stage" data-id="${esc(j.id)}">Mark ${STAGE[STAGENEXT[j.stage||'sent']].toLowerCase()}</button> `:''}${left?`<button class="sm" data-a="recvJob" data-id="${esc(j.id)}">Receive units</button> `:''}<button class="sm link" data-a="editJob" data-id="${esc(j.id)}">Edit</button></td></tr>`}).join('')}
+  </tbody></table></div>`:`<div class="empty"><b>${S.fab.length?'No open jobs':'No Alex jobs yet'}</b>Use “Send material to Alex” when you drop off raw material. Receiving his units adds the frames and uprights to stock and the charge to what you owe him.</div>`}</div>
+  <div class="cols">
+   <div class="panel"><div class="bar"><h3 style="margin:0">What you owe Alex</h3><button class="sm pri" data-a="payAlex">Pay Alex</button></div>
+    ${hist.length?`<div class="scroll"><table class="stack"><tbody>${hist.slice(0,40).map(r=>r.k==='c'
+     ?`<tr><td data-l="Date">${fmtD(r.d)}</td><td data-l="Entry"><span>Job #${num(r.x.job.no)}: ${plural(num(r.x.units),'unit')} × ${money2(num(r.x.job.rate))}${r.x.note?'<div class="sub">'+esc(r.x.note)+'</div>':''}</span></td><td class="n" data-l="Charged">${money2(r.x.amount)}</td><td class="a"></td></tr>`
+     :`<tr><td data-l="Date">${fmtD(r.d)}</td><td data-l="Entry"><span>Payment${r.x.method?' · '+esc(r.x.method):''}${r.x.note?'<div class="sub">'+esc(r.x.note)+'</div>':''}</span></td><td class="n pos" data-l="Paid">−${money2(num(r.x.amount))}</td><td class="a"><button class="sm link warn" data-a="delRow" data-c="alexpay" data-id="${esc(r.x.id)}">Delete</button></td></tr>`).join('')}</tbody></table></div>`:'<p class="note">Charges appear when you receive units from Alex.</p>'}</div>
+   <div class="panel"><div class="bar"><h3 style="margin:0">One unit</h3><button class="sm" data-a="unitSetup">Edit</button></div>
+    <div class="line"><span>Alex charges</span><b>${money2(fabRate())} per unit</b></div>
+    <div class="line"><span>Raw material sent per unit</span><b style="font-weight:400;text-align:right">${esc(rec.map(r=>qtyTxt(byId('parts',r.partId),r.qty)+' '+pname(r.partId)).join(', ')||'Not set')}</b></div>
+    <div class="line"><span>Comes back per unit</span><b style="font-weight:400;text-align:right">${esc(out.map(r=>qtyTxt(byId('parts',r.partId),r.qty)+' '+pname(r.partId)).join(', ')||'Not set')}</b></div></div>
+  </div>
+  <div class="panel" style="margin-top:16px"><div class="bar"><h3 style="margin:0">Supplier orders</h3>${tabs(ofilt,'ofilt')}</div>
+  ${ords.length?`<div class="scroll"><table class="stack"><thead><tr><th>Supplier</th><th>Items</th><th>Ordered</th><th>Expected</th><th class="n">Value</th><th></th></tr></thead><tbody>
+  ${ords.map(o=>{const done=orderDone(o),part=!done&&(o.lines||[]).some(l=>num(l.got)>0);return`<tr><td data-l="Supplier"><span>${esc(o.supplier||'—')}${o.note?'<div class="sub">'+esc(o.note)+'</div>':''}</span></td>
+   <td data-l="Items"><span>${esc(orderItems(o,!done))}${part?'<div class="sub">Partly received</div>':''}</span></td><td data-l="Ordered">${fmtD(o.date)}</td><td data-l="Expected">${dueCell(o.eta,done)}</td>
+   <td class="n" data-l="Value">${money2((o.lines||[]).reduce((a,l)=>a+num(l.qty)*num(l.cost??byId('parts',l.partId)?.cost),0))}</td>
+   <td class="a">${done?'':`<button class="sm" data-a="recvOrder" data-id="${esc(o.id)}">Receive</button> `}<button class="sm link" data-a="editOrder" data-id="${esc(o.id)}">Edit</button></td></tr>`}).join('')}
+  </tbody></table></div>`:`<div class="empty"><b>${S.orders.length?'No open orders':'No supplier orders yet'}</b>Enter what you order; receive it when it arrives and it's added to your shop stock.</div>`}</div>`}
+
+/* operations shared by the forms and the assistant */
+const ops={
+  async newPart(name,unit,cost){return await save('parts',withShop({name:String(name).trim(),unit:unit||'',cost:num(cost)},0))},
+  async addStock(pid,d,cost){const p=byId('parts',pid);if(!p)return;const rec=withShop(p,shopOf(p)+num(d));if(num(cost)>0)rec.cost=num(cost);return await save('parts',rec)},
+  async order(o){return await save('orders',{supplier:o.supplier||'',date:o.date||today(),eta:o.eta||'',note:o.note||'',lines:o.lines.map(l=>({partId:l.partId,qty:num(l.qty),got:0,cost:l.cost==null||l.cost===''?null:num(l.cost)}))})},
+  async receiveOrder(id,amounts,date){const o=byId('orders',id);if(!o)return;const lines=o.lines.map((l,i)=>({...l}));
+    for(const [i,q] of Object.entries(amounts)){const n=Math.min(num(q),lineLeft(lines[i]));if(n<=0)continue;lines[i].got=num(lines[i].got)+n;
+      if(!await ops.addStock(lines[i].partId,n,lines[i].cost))return}
+    return await save('orders',{...byId('orders',id),lines,received:date||today()})},
+  async sendJob(j){for(const m of j.materials){const p=byId('parts',m.partId);if(p&&!await save('parts',withShop(p,shopOf(p)-num(m.qty))))return}
+    const no=S.fab.reduce((a,x)=>Math.max(a,num(x.no)),0)+1;
+    return await save('fab',{no,units:num(j.units),rate:j.rate==null?fabRate():num(j.rate),sent:j.sent||today(),due:j.due||'',note:j.note||'',stage:'sent',materials:j.materials.filter(m=>num(m.qty)>0),got:[]})},
+  async receiveJob(id,units,date,note){const j=byId('fab',id);if(!j)return;units=Math.min(num(units),jobLeft(j));if(units<=0)return;
+    for(const o of setting().outputs||[])if(num(o.qty)>0&&byId('parts',o.partId)&&!await ops.addStock(o.partId,num(o.qty)*units))return;
+    return await save('fab',{...byId('fab',id),got:[...(j.got||[]),{date:date||today(),units,note:note||''}]})},
+  async build(mid,n,date,note){const m=byId('models',mid),b=buildable(m);
+    for(const r of b.rows){const p=byId('parts',r.p.id);if(!await save('parts',withShop(p,shopOf(p)-n*num(r.i.qty))))return}
+    return await save('builds',{modelId:mid,modelName:m.name,count:n,date:date||today(),note:note||''})}
+};
+
+function unitSetupForm(){const st=setting(),parts=[...S.parts].sort((a,b)=>String(a.name).localeCompare(b.name));
+  const q=(k,pid)=>num((st[k]||[]).find(i=>i.partId===pid)?.qty)||'';
+  sheet('One unit from Alex',`${inp('uRate','Alex charges per unit ($)',fabRate(),'number','min="0"')}
+  <p class="note" style="margin:0">One unit is one frame and one upright. For each part, enter how much raw material goes to Alex per unit, and what comes back.</p>
+  ${parts.length?`<div class="scroll"><table><thead><tr><th>Part</th><th class="n">Sent per unit</th><th class="n">Comes back per unit</th></tr></thead><tbody>${parts.map(p=>`<tr><td>${esc(p.name)}<div class="sub">${qtyTxt(p,shopOf(p))} at shop</div></td>
+   <td style="width:8em"><input type="number" inputmode="decimal" step="any" min="0" data-r="${esc(p.id)}" value="${q('recipe',p.id)}" placeholder="0" aria-label="${esc(p.name)} sent per unit"></td>
+   <td style="width:8em"><input type="number" inputmode="decimal" step="any" min="0" data-o="${esc(p.id)}" value="${q('outputs',p.id)}" placeholder="0" aria-label="${esc(p.name)} back per unit"></td></tr>`).join('')}</tbody></table></div>
+   <p class="note" style="margin:0">No frame or upright part yet? Add them as parts first (Inventory › Add part) with 0 at the shop.</p>`:'<p class="note">Add parts on the Inventory page first.</p>'}`,
+  async()=>{const rd=a=>[...document.querySelectorAll('['+a+']')].map(x=>({partId:x.getAttribute(a),qty:num(x.value)})).filter(i=>i.qty>0);
+    return!!await save('settings',{...setting(),id:'main',fabRate:num(val('uRate')),recipe:rd('data-r'),outputs:rd('data-o')})})}
+
+function matTable(mat){const parts=[...S.parts].sort((a,b)=>String(a.name).localeCompare(b.name));
+  return parts.length?`<div class="scroll"><table><tbody>${parts.map(p=>{const v=num(mat[p.id]);return`<tr><td>${esc(p.name)}<div class="sub">${qtyTxt(p,shopOf(p))} at shop</div></td><td style="width:8em"><input type="number" inputmode="decimal" step="any" min="0" data-m="${esc(p.id)}" value="${v||''}" placeholder="0" aria-label="${esc(p.name)} sent"></td></tr>`}).join('')}</tbody></table></div>`:'<p class="note">Add parts on the Inventory page first.</p>'}
+const readMat=()=>[...document.querySelectorAll('[data-m]')].map(x=>({partId:x.dataset.m,qty:num(x.value)})).filter(i=>i.qty>0);
+function short(mats){return mats.map(m=>{const p=byId('parts',m.partId);return p&&num(m.qty)>shopOf(p)?`${p.name}: only ${qtyTxt(p,shopOf(p))} at shop`:''}).filter(Boolean)}
+
+function jobForm(id){const j=id?byId('fab',id):null,rec=setting().recipe||[],got=j?jobGot(j):0;
+  const mat=Object.fromEntries(((j?j.materials:rec.map(r=>({partId:r.partId,qty:num(r.qty)})))||[]).map(m=>[m.partId,num(m.qty)]));
+  sheet(j?'Alex job #'+num(j.no):'Send material to Alex',`<div class="grid2">${inp('jUnits','Units (frame + upright)',j?j.units:1,'number','min="1" step="1"')}${inp('jRate','Charge per unit ($)',j?j.rate:fabRate(),'number','min="0"')}</div>
+  <div class="grid2">${inp('jSent','Sent to Alex',j?j.sent:today(),'date')}${inp('jDue','Expected back (optional)',j?.due,'date')}</div>
+  ${j?`<label>Stage<select id="jStage">${Object.entries(STAGE).map(([k,l])=>`<option value="${k}" ${(j.stage||'sent')===k?'selected':''}>${l}</option>`).join('')}</select></label>`:''}
+  <div><label>Raw material sent${rec.length&&!j?' <span class="sub">(filled in from one unit × units; change it if needed)</span>':''}</label>${matTable(mat)}</div>
+  ${inp('jNote','Note (optional)',j?.note)}<p class="note" id="jMsg" style="margin:0">${j?'Changing the material sent adjusts your shop stock by the difference.':'The material comes out of your shop stock.'}</p>`,
+  async()=>{const u=Math.floor(num(val('jUnits'))),msg=$('#jMsg');if(u<1||u<got){msg.textContent=u<got?`Alex has already delivered ${got}.`:'Enter how many units.';msg.classList.add('neg');$('#jUnits').focus();return false}
+    const mats=readMat();
+    if(!j){const sh=short(mats);if(sh.length&&!msg.dataset.ok){msg.textContent=sh.join(' · ')+'. Save again to send anyway; stock stops at 0.';msg.classList.add('neg');msg.dataset.ok=1;return false}
+      return!!await ops.sendJob({units:u,rate:num(val('jRate')),sent:val('jSent'),due:val('jDue'),note:val('jNote'),materials:mats})}
+    const before=Object.fromEntries((j.materials||[]).map(m=>[m.partId,num(m.qty)])),after=Object.fromEntries(mats.map(m=>[m.partId,m.qty]));
+    for(const pid of new Set([...Object.keys(before),...Object.keys(after)])){const d=num(after[pid])-num(before[pid]);const p=byId('parts',pid);if(d&&p&&!await save('parts',withShop(p,shopOf(p)-d)))return false}
+    return!!await save('fab',{...byId('fab',id),units:u,rate:num(val('jRate')),sent:val('jSent'),due:val('jDue'),stage:val('jStage'),note:val('jNote'),materials:mats})},
+  j&&!got?`<button type="button" class="warn" data-a="del" data-c="fab" data-id="${esc(id)}">Delete job</button>`:'');
+  if(!j&&rec.length)$('#jUnits').addEventListener('input',()=>{const u=Math.max(0,num(val('jUnits')));rec.forEach(r=>{const x=document.querySelector(`[data-m="${CSS.escape(r.partId)}"]`);if(x&&!x.dataset.touched)x.value=u?+(num(r.qty)*u).toFixed(3):''})});
+  document.querySelectorAll('[data-m]').forEach(x=>x.addEventListener('input',()=>x.dataset.touched=1))}
+
+function recvJobForm(id){const j=byId('fab',id),left=jobLeft(j),out=(setting().outputs||[]).filter(o=>num(o.qty)>0&&byId('parts',o.partId));
+  const say=()=>{const u=Math.max(0,Math.min(left,Math.floor(num(val('rUnits')))));$('#rSum').textContent=u?`Adds ${out.length?out.map(o=>qtyTxt(byId('parts',o.partId),num(o.qty)*u)+' '+pname(o.partId)).join(' and '):'nothing (set what comes back per unit first)'} to your shop, and ${money2(u*num(j.rate))} to what you owe Alex.`:''};
+  sheet('Receive from Alex: job #'+num(j.no),`<div class="grid2">${inp('rUnits','Units delivered',left,'number',`min="1" max="${left}" step="1"`)}${inp('rDate','Date',today(),'date')}</div>${inp('rNote','Note (optional)','')}<p class="note" id="rSum" style="margin:0"></p>`,
+  async()=>{const u=Math.floor(num(val('rUnits')));if(u<1||u>left){$('#rUnits').focus();$('#rSum').textContent=`Enter 1 to ${left}.`;return false}return!!await ops.receiveJob(id,u,val('rDate'),val('rNote'))},'','Receive');
+  $('#rUnits').addEventListener('input',say);say()}
+
+function alexPayForm(){const ax=alexStats();
+  sheet('Pay Alex',`<div class="grid2">${inp('aAmt','Amount ($)',ax.owed>0?ax.owed.toFixed(2):'','number')}${inp('aDate','Date',today(),'date')}</div><div class="grid2"><label>Method<select id="aMeth">${['Cash','Check','Direct deposit','Venmo / Zelle','Other'].map(x=>`<option>${x}</option>`).join('')}</select></label>${inp('aNote','Note or check number','')}</div><p class="note" style="margin:0">Currently owed: ${money2(ax.owed)}.</p>`,
+  async()=>{const a=num(val('aAmt'));if(a<=0){$('#aAmt').focus();return false}return!!await save('alexpay',{amount:a,date:val('aDate'),method:val('aMeth'),note:val('aNote')})})}
+
+const olineRow=(l={})=>{const parts=[...S.parts].sort((a,b)=>String(a.name).localeCompare(b.name)),locked=num(l.got)>0;
+  return`<div class="oline grid2" style="grid-template-columns:minmax(10em,2fr) minmax(5em,1fr) minmax(6em,1fr) auto;align-items:end;margin-top:8px" data-got="${num(l.got)}">
+  <label>Part<select class="oPart" ${locked?'disabled':''}><option value="">New part…</option>${parts.map(p=>`<option value="${esc(p.id)}" ${p.id===l.partId?'selected':''}>${esc(p.name)}${unitOf(p)?' ('+esc(p.unit)+')':''}</option>`).join('')}</select>
+   <span class="oNew grid2" style="margin-top:6px;grid-template-columns:2fr 1fr" ${l.partId?'hidden':''}><input class="oName" placeholder="New part name" aria-label="New part name"><input class="oUnit" placeholder="Unit (ft, each)" aria-label="Unit"></span></label>
+  <label>Qty<input class="oQty" type="number" inputmode="decimal" step="any" min="0" value="${l.qty??''}"></label>
+  <label>Unit cost ($)<input class="oCost" type="number" inputmode="decimal" step="any" min="0" value="${l.cost??(l.partId?num(byId('parts',l.partId)?.cost)||'':'')}"></label>
+  ${locked?`<span class="sub" style="padding-bottom:10px">${fmtN(l.got)} in</span>`:'<button type="button" class="sm link warn" data-a="rmLine" aria-label="Remove item">Remove</button>'}</div>`};
+function orderForm(id){const o=id?byId('orders',id):{date:today(),lines:[{}]},recv=(o.lines||[]).some(l=>num(l.got)>0);
+  sheet(id?'Edit supplier order':'New supplier order',`<div class="grid2">${inp('oSup','Supplier',o.supplier,'text','list="supList"')}${inp('oDate','Ordered',o.date,'date')}${inp('oEta','Expected (optional)',o.eta,'date')}</div>
+  <datalist id="supList">${[...new Set([...S.orders.map(x=>x.supplier),...S.parts.map(p=>p.supplier)].filter(Boolean))].map(x=>`<option value="${esc(x)}">`).join('')}</datalist>
+  <div><label>Items</label><div id="oLines">${(o.lines||[]).map(l=>olineRow(l)).join('')}</div><button type="button" class="sm" data-a="addLine" style="margin-top:10px">Add item</button></div>
+  ${inp('oNote','Note (optional)',o.note)}<p class="note" id="oMsg" style="margin:0">Receiving the order adds it to your shop stock.</p>`,
+  async()=>{const msg=$('#oMsg');msg.classList.add('neg');const rows=[...document.querySelectorAll('.oline')],lines=[];
+    for(const r of rows){const pid=r.querySelector('.oPart').value,nm=r.querySelector('.oName').value.trim(),q=num(r.querySelector('.oQty').value),c=r.querySelector('.oCost').value,got=num(r.dataset.got);
+      if(!pid&&!nm&&!q)continue;if(!pid&&!nm){msg.textContent='Pick a part or type a new part name.';r.querySelector('.oName').focus();return false}
+      if(q<=0||q<got){msg.textContent=q<got?`Already received ${fmtN(got)}.`:'Enter a quantity for each item.';r.querySelector('.oQty').focus();return false}
+      lines.push({pid,nm,unit:r.querySelector('.oUnit').value.trim(),q,c,got})}
+    if(!lines.length){msg.textContent='Add at least one item.';return false}
+    for(const l of lines)if(!l.pid){const ex=S.parts.find(p=>String(p.name).toLowerCase()===l.nm.toLowerCase());l.pid=ex?ex.id:await ops.newPart(l.nm,l.unit,l.c);if(!l.pid)return false}
+    const out=lines.map(l=>({partId:l.pid,qty:l.q,got:l.got,cost:l.c===''?null:num(l.c)}));
+    if(!id)return!!await ops.order({supplier:val('oSup'),date:val('oDate'),eta:val('oEta'),note:val('oNote'),lines:out});
+    return!!await save('orders',{...byId('orders',id),supplier:val('oSup'),date:val('oDate'),eta:val('oEta'),note:val('oNote'),lines:out})},
+  id?`<button type="button" class="warn" data-a="del" data-c="orders" data-id="${esc(id)}">${recv?'Delete order (received stock stays)':'Delete order'}</button>`:'')}
+
+function recvOrderForm(id){const o=byId('orders',id);
+  sheet('Receive: '+esc(o.supplier||'supplier order'),`<p class="note" style="margin:0">Enter what arrived. It's added to your shop stock; anything still missing stays on order.</p>
+  <div class="scroll"><table><thead><tr><th>Item</th><th class="n">Still due</th><th class="n">Arrived</th></tr></thead><tbody>${(o.lines||[]).map((l,i)=>lineLeft(l)>0?`<tr><td>${esc(pname(l.partId))}</td><td class="n">${qtyTxt(byId('parts',l.partId),lineLeft(l))}</td><td style="width:8em"><input type="number" inputmode="decimal" step="any" min="0" data-ro="${i}" value="${lineLeft(l)}" aria-label="${esc(pname(l.partId))} arrived"></td></tr>`:'').join('')}</tbody></table></div>
+  ${inp('roDate','Date received',today(),'date')}`,
+  async()=>{const am={};document.querySelectorAll('[data-ro]').forEach(x=>{if(num(x.value)>0)am[x.dataset.ro]=num(x.value)});if(!Object.keys(am).length)return false;return!!await ops.receiveOrder(id,am,val('roDate'))},'','Receive')}
+
+function migrateForm(){const old=S.parts.filter(p=>legacy(p).ordered||legacy(p).alex),ord=old.filter(p=>legacy(p).ordered),alx=old.filter(p=>legacy(p).alex);
+  sheet('Convert to orders and Alex jobs',`${ord.length?`<div><h3 style="margin:0 0 4px">On order → supplier orders</h3><p class="note" style="margin:0 0 6px">One order per supplier: ${esc(ord.map(p=>fmtN(legacy(p).ordered)+' '+p.name).join(', '))}.</p></div>`:''}
+  ${alx.length?`<div><h3 style="margin:0 0 4px">At Alex's → one Alex job</h3><p class="note" style="margin:0 0 6px">Material sent: ${esc(alx.map(p=>fmtN(legacy(p).alex)+' '+p.name).join(', '))}. If some of it is finished frames or uprights, edit the job afterwards.</p>
+   <div class="grid2">${inp('mgUnits','Units Alex is making from it',1,'number','min="1" step="1"')}${inp('mgRate','Charge per unit ($)',fabRate(),'number')}${inp('mgDue','Expected back (optional)','','date')}</div></div>`:''}`,
+  async()=>{const bySup={};ord.forEach(p=>(bySup[p.supplier||'']=bySup[p.supplier||'']||[]).push(p));
+    if(alx.length&&Math.floor(num(val('mgUnits')))<1){$('#mgUnits').focus();return false}
+    for(const [sup,ps] of Object.entries(bySup))if(!await save('orders',{supplier:sup,date:today(),eta:ps.map(p=>p.eta).filter(Boolean).sort()[0]||'',note:'Converted from parts list',lines:ps.map(p=>({partId:p.id,qty:legacy(p).ordered,got:0,cost:null}))}))return false;
+    if(alx.length){const no=S.fab.reduce((a,x)=>Math.max(a,num(x.no)),0)+1;if(!await save('fab',{no,units:Math.floor(num(val('mgUnits'))),rate:num(val('mgRate')),sent:today(),due:val('mgDue'),note:'Converted from parts list',stage:'sent',materials:alx.map(p=>({partId:p.id,qty:legacy(p).alex})),got:[]}))return false}
+    for(const p of old){const c=byId('parts',p.id);if(!await save('parts',{...c,loc:{shop:shopOf(c)},qty:shopOf(c),eta:''}))return false}},'','Convert')}
 
 /* ---------- spec documents ---------- */
 const BUCKET='specs',MAXPDF=50*1024*1024,upNote={};
@@ -479,7 +648,82 @@ async function openDoc(mid,i){const d=(byId('models',mid)?.docs||[])[i];if(!d)re
 async function delDoc(mid,i){const m=byId('models',mid),d=(m?.docs||[])[i];if(!d)return;
   const{error}=await sb.storage.from(BUCKET).remove([d.path]);if(error){fail(error,'Could not delete');return}
   await save('models',{...m,docs:m.docs.filter((_,j)=>j!==i)})}
-document.addEventListener('change',e=>{const t=e.target;if(t.dataset?.up&&t.files?.length){uploadDocs(t.dataset.up,t.files);t.value=''}});
+document.addEventListener('change',e=>{const t=e.target;if(t.dataset?.up&&t.files?.length){uploadDocs(t.dataset.up,t.files);t.value=''}
+  if(t.classList?.contains('oPart')){const r=t.closest('.oline');r.querySelector('.oNew').hidden=!!t.value;const c=r.querySelector('.oCost');if(t.value&&!c.value)c.value=num(byId('parts',t.value)?.cost)||''}});
+
+/* ---------- assistant ---------- */
+function aiContext(){const st=setting();return{today:today(),weekday:new Date().toLocaleDateString('en-US',{weekday:'long'}),alex_charge_per_unit:fabRate(),
+  parts:S.parts.map(p=>({id:p.id,name:p.name,unit:p.unit||'each',at_shop:shopOf(p),supplier:p.supplier||null,part_number:p.sku||null})),
+  standard_material_per_unit:(st.recipe||[]).map(r=>({part_id:r.partId,qty:r.qty})),comes_back_per_unit:(st.outputs||[]).map(r=>({part_id:r.partId,qty:r.qty})),
+  employees:S.employees.map(e=>({id:e.id,name:e.name})),customers:S.customers.map(c=>({id:c.id,name:c.name})),
+  batches_in_house:inHouse().map(b=>({id:b.id,customer:custName(b.customerId),wheels:num(b.wheels),status:b.status,received:b.received,due:b.due,desc:b.desc||null})),
+  stand_models:S.models.map(m=>({id:m.id,name:m.name,can_build:buildable(m).n})),
+  open_orders:openOrders().map(o=>({id:o.id,supplier:o.supplier,ordered:o.date,eta:o.eta||null,items:o.lines.filter(l=>lineLeft(l)>0).map(l=>({part_id:l.partId,qty_due:lineLeft(l)}))})),
+  open_alex_jobs:openJobs().map(j=>({id:j.id,number:num(j.no),sent:j.sent,units:num(j.units),units_left:jobLeft(j)})),
+  work_types:WORK}}
+const okDate=d=>/^\d{4}-\d{2}-\d{2}$/.test(d||'')?d:'';
+// Turn one proposed action into a description and a function that applies it, reading fresh data at apply time.
+function plan(a){const P=id=>byId('parts',id),d=okDate(a.date)||today(),on=d===today()?'':' on '+fmtD(d);
+  const lineOf=l=>{if(l.part_id){const p=P(l.part_id);return p?{p,q:num(l.qty),txt:qtyTxt(p,num(l.qty))+' '+p.name,cost:l.unit_cost}:{err:'unknown part'}}
+    if(l.new_part_name){const ex=S.parts.find(p=>String(p.name).toLowerCase()===String(l.new_part_name).trim().toLowerCase());if(ex)return{p:ex,q:num(l.qty),txt:qtyTxt(ex,num(l.qty))+' '+ex.name,cost:l.unit_cost}
+      return{nm:String(l.new_part_name).trim(),unit:l.new_part_unit||'',q:num(l.qty),txt:fmtN(l.qty)+(l.new_part_unit&&!/^each$/i.test(l.new_part_unit)?' '+l.new_part_unit:'')+' '+String(l.new_part_name).trim()+' (new part)',cost:l.unit_cost}}return{err:'no part named'}};
+  const lines=ls=>{const r=(ls||[]).map(lineOf);const bad=r.find(x=>x.err)?.err||(!r.length?'no items':r.some(x=>!(x.q>0))?'a quantity is missing':'');return{r,bad}};
+  const pid=async x=>x.p?x.p.id:(S.parts.find(p=>String(p.name).toLowerCase()===x.nm.toLowerCase())?.id||await ops.newPart(x.nm,x.unit,x.cost));
+  const fail=(t,e)=>({txt:t,err:e});
+  switch(a.type){
+  case'order_parts':{const{r,bad}=lines(a.lines);const t=`Order${a.supplier?' from '+a.supplier:''}: ${r.map(x=>x.txt||'?').join(', ')}${okDate(a.eta)?' · expected '+fmtD(a.eta):''}${on}`;if(bad)return fail(t,bad);
+    return{txt:t,run:async()=>{const ls=[];for(const x of r){const id=await pid(x);if(!id)return;ls.push({partId:id,qty:x.q,cost:x.cost})}return ops.order({supplier:a.supplier||'',date:d,eta:okDate(a.eta),lines:ls,note:'Added with assistant'})}}}
+  case'receive_order':{const o=byId('orders',a.order_id);if(!o||orderDone(o))return fail('Receive an order','order not found');
+    return{txt:`Receive order${o.supplier?' from '+o.supplier:''}: ${orderItems(o,true)}${on}`,run:()=>{const am={};o.lines.forEach((l,i)=>{if(lineLeft(l)>0)am[i]=lineLeft(l)});return ops.receiveOrder(o.id,am,d)}}}
+  case'receive_parts':{const{r,bad}=lines(a.lines);const t=`Add to shop stock: ${r.map(x=>x.txt||'?').join(', ')}${on}`;if(bad)return fail(t,bad);
+    return{txt:t,run:async()=>{for(const x of r){const id=await pid(x);if(!id||!await ops.addStock(id,x.q,x.cost))return}return true}}}
+  case'set_stock':{const p=P(a.part_id);if(!p)return fail('Correct a stock count','unknown part');
+    return{txt:`Set ${p.name} at shop to ${qtyTxt(p,a.shop_qty)} (now ${qtyTxt(p,shopOf(p))})`,run:()=>save('parts',withShop(byId('parts',p.id),num(a.shop_qty)))}}
+  case'send_to_alex':{const u=Math.floor(num(a.units));const rec=(setting().recipe||[]).filter(x=>num(x.qty)>0);
+    const mats=a.materials?a.materials.map(m=>({partId:m.part_id,qty:num(m.qty)})):rec.map(x=>({partId:x.partId,qty:num(x.qty)*u}));
+    const t=`Send to Alex: ${plural(u,'unit')} · ${mats.map(m=>qtyTxt(P(m.partId),m.qty)+' '+pname(m.partId)).join(', ')||'no material'}${okDate(a.due)?' · back '+fmtD(a.due):''}${on}`;
+    if(u<1)return fail(t,'units missing');if(mats.some(m=>!P(m.partId)))return fail(t,'unknown part');if(!mats.length)return fail(t,'set up one unit first');
+    const sh=short(mats);return{txt:t+(sh.length?' ('+sh.join('; ')+')':''),run:()=>ops.sendJob({units:u,sent:d,due:okDate(a.due),materials:mats,note:'Added with assistant'})}}
+  case'receive_from_alex':{const j=a.job_id?byId('fab',a.job_id):openJobs()[0],u=Math.floor(num(a.units));if(!j||!jobLeft(j))return fail(`Receive ${plural(u,'unit')} from Alex`,'no open Alex job');
+    const t=`Receive ${plural(u,'unit')} from Alex (job #${num(j.no)}) · adds ${money2(u*num(j.rate))} owed${on}`;if(u<1||u>jobLeft(j))return fail(t,`job has ${jobLeft(j)} left`);
+    return{txt:t,run:()=>ops.receiveJob(j.id,u,d,'')}}
+  case'pay_alex':{const t=`Pay Alex ${money2(a.amount)}${a.method?' · '+a.method:''}${on}`;if(!(num(a.amount)>0))return fail(t,'amount missing');
+    return{txt:t,run:()=>save('alexpay',{amount:num(a.amount),date:d,method:a.method||'',note:a.note||''})}}
+  case'pay_employee':{const e=byId('employees',a.employee_id),t=`Pay ${e?e.name:'employee'} ${money2(a.amount)}${a.method?' · '+a.method:''}${on}`;if(!e)return fail(t,'unknown employee');if(!(num(a.amount)>0))return fail(t,'amount missing');
+    return{txt:t,run:()=>save('payments',{employeeId:e.id,amount:num(a.amount),date:d,method:a.method||'',note:a.note||''})}}
+  case'log_hours':{const e=byId('employees',a.employee_id);let h=num(a.hours),brk=num(a.break_minutes),st='',en='';
+    if(a.start&&a.end){const s=shift(a.start,a.end,a.break_minutes);if(!s.ok)return fail(`Log hours for ${e?.name||'employee'}`,s.msg);h=s.hours;brk=s.brk;st=a.start;en=a.end}
+    const t=`Log ${hrs(h)} hours for ${e?e.name:'employee'}${st?' ('+fmtT(st)+' – '+fmtT(en)+(brk?', '+brk+' min break':'')+')':''}${on}${a.note?': '+a.note:''}`;
+    if(!e)return fail(t,'unknown employee');if(!(h>0&&h<=24))return fail(t,'hours missing');
+    return{txt:t,run:()=>save('time',{employeeId:e.id,date:d,start:st,end:en,brk,hours:h,rate:rateOn(e,d),note:a.note||'Logged with assistant'})}}
+  case'check_in_batch':{const c=a.customer_id?byId('customers',a.customer_id):null,nm=c?c.name:String(a.new_customer_name||'').trim();
+    const t=`Check in ${plural(num(a.wheels),'wheel')} from ${nm||'?'}${c?'':' (new customer)'}${num(a.value)?' · '+money2(a.value):''}${okDate(a.due)?' · due '+fmtD(a.due):''}${(a.work||[]).length?' · '+a.work.join(', '):''}`;
+    if(!nm)return fail(t,'no customer');if(!(num(a.wheels)>0))return fail(t,'number of wheels missing');
+    return{txt:t,run:async()=>{let cid=c?.id||S.customers.find(x=>String(x.name).toLowerCase()===nm.toLowerCase())?.id;if(!cid)cid=await save('customers',{name:nm});if(!cid)return;
+      return save('batches',{customerId:cid,wheels:num(a.wheels),value:num(a.value),desc:a.desc||'',received:today(),due:okDate(a.due)||addDays(today(),7),work:a.work||[],status:'received',paid:false,notes:'',pickedUp:''})}}}
+  case'update_batch':{const b=byId('batches',a.batch_id);if(!b)return fail('Update a batch','batch not found');
+    return{txt:`${custName(b.customerId)} (${plural(num(b.wheels),'wheel')}): ${STAT[a.status]||'status unchanged'}${a.paid===true?' · paid':''}`,run:()=>{const cur=byId('batches',b.id);return save('batches',{...cur,status:STAT[a.status]?a.status:cur.status,paid:a.paid==null?cur.paid:!!a.paid,pickedUp:a.status==='picked'?(cur.pickedUp||today()):cur.pickedUp||''})}}}
+  case'record_build':{const m=byId('models',a.model_id),n=Math.floor(num(a.count));if(!m)return fail('Record a build','unknown stand model');const t=`Record ${plural(n,'stand')} built: ${m.name}${on}`;
+    if(n<1)return fail(t,'count missing');if(n>buildable(m).n)return fail(t,`stock covers ${buildable(m).n}`);return{txt:t,run:()=>ops.build(m.id,n,d,'Added with assistant')}}
+  }return fail('Unrecognised change','not supported')}
+let aiPlan=null;
+function aiForm(text){aiPlan=null;
+  sheet('Assistant',`<label>What did you do?<textarea id="aiText" rows="4" placeholder="Ordered 4 more pins and 14 feet of 2&quot; tube steel from Metals Depot, paid Jace $200 cash, Alex dropped off 3 units.">${esc(text||'')}</textarea></label>
+  <p class="note" id="aiMsg" style="margin:0">The assistant suggests the changes; nothing is saved until you check them and tap Apply.</p>`,
+  async()=>{const txt=val('aiText'),msg=$('#aiMsg');if(!txt){$('#aiText').focus();return false}msg.classList.remove('neg');msg.textContent='Working it out…';
+    let r;try{r=await sb.functions.invoke('assistant',{body:{text:txt,context:aiContext()}})}catch(e){r={error:e}}
+    let data=r.data,err=r.error;if(err&&err.context&&typeof err.context.json==='function'){try{const j=await err.context.json();if(j?.error)err={message:j.error}}catch{}}
+    if(err||!data||data.error){msg.classList.add('neg');msg.textContent=data?.error||(err?.message?.includes('Failed to send')?'The assistant is not set up yet, or you are offline.':err?.message)||'The assistant did not answer. Try again.';return false}
+    aiReview(txt,data);return false},'','Suggest changes');
+  setTimeout(()=>$('#aiText')?.focus(),40)}
+function aiReview(txt,data){aiPlan=(data.actions||[]).map(plan);const qs=data.questions||[];
+  sheet('Check these changes',`<p class="note" style="margin:0">From: “${esc(txt)}”</p>
+  ${aiPlan.length?`<div>${aiPlan.map((p,i)=>`<label class="aiRow" style="display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--line);color:var(--ink);font-weight:400;font-size:15px"><input type="checkbox" data-ai="${i}" ${p.err?'disabled':'checked'} style="width:auto;margin-top:4px;accent-color:var(--acc)"><span>${esc(p.txt)}${p.err?`<div class="sub neg">Can't apply: ${esc(p.err)}</div>`:''}</span></label>`).join('')}</div>`:'<p style="margin:0">No changes to make.</p>'}
+  ${qs.length?`<div class="panel" style="padding:12px 14px"><div class="sub" style="margin-bottom:4px">The assistant wasn't sure about:</div>${qs.map(q=>`<div>${esc(q)}</div>`).join('')}</div>`:''}
+  <p class="note" id="aiMsg" style="margin:0"></p>`,
+  async()=>{if(!aiPlan.some(p=>!p.err))return;const pick=[...document.querySelectorAll('[data-ai]:checked')].map(x=>aiPlan[+x.dataset.ai]);if(!pick.length){$('#aiMsg').textContent='Nothing selected.';return false}
+    let n=0;for(const p of pick){const ok=await p.run();if(!ok){$('#aiMsg').classList.add('neg');$('#aiMsg').textContent=`Stopped after ${n} of ${pick.length}: “${p.txt}” could not be saved.`;return false}n++;}
+    note=`Applied ${plural(n,'change')} · synced`;setSync(note);clearTimeout(noteT);noteT=setTimeout(()=>{note='';if(ready)setSync('Saved · synced')},8000)},`<button type="button" class="link" data-a="aiBack" data-text="${esc(txt)}">Edit text</button>`,aiPlan.some(p=>!p.err)?'Apply':'Close')}
 
 /* ---------- employee (staff) view ---------- */
 function staffView(){
@@ -532,25 +776,25 @@ function custForm(id){const c=id?byId('customers',id):{};
   id&&!S.batches.some(b=>b.customerId===id)?delB('customers',id):'')}
 
 function partForm(id){const p=id?byId('parts',id):{},l=locOf(p);
-  sheet(id?'Edit part':'Add part',`${inp('pName','Part name',p.name)}
-  <div><label>How many, and where</label><div class="grid2" style="margin-top:6px">${inp('pOrd','On order',l.ordered||'','number','min="0" placeholder="0"')}${inp('pShop','At my shop',l.shop||'','number','min="0" placeholder="0"')}${inp('pAlex',"At Alex's",l.alex||'','number','min="0" placeholder="0"')}</div></div>
-  <div class="grid2">${inp('pEta','Order expected (optional)',p.eta,'date')}${inp('pCost','Unit cost ($)',p.cost,'number')}${inp('pRe','Reorder at',p.reorder,'number')}</div><div class="grid2">${inp('pSku','Part number',p.sku)}${inp('pSup','Supplier',p.supplier)}</div>`,
-  async()=>{if(!val('pName')){$('#pName').focus();return false}const ord=num(val('pOrd'));
-    return!!await save('parts',withLoc({...p,id,name:val('pName'),cost:num(val('pCost')),reorder:num(val('pRe')),sku:val('pSku'),supplier:val('pSup'),eta:ord?val('pEta'):''},{ordered:ord,shop:num(val('pShop')),alex:num(val('pAlex'))}))},
-  id&&!S.models.some(m=>(m.items||[]).some(i=>i.partId===id))?delB('parts',id):'')}
+  const inUse=id&&(S.models.some(m=>(m.items||[]).some(i=>i.partId===id))||S.orders.some(o=>(o.lines||[]).some(x=>x.partId===id))||S.fab.some(j=>(j.materials||[]).some(x=>x.partId===id))||['recipe','outputs'].some(k=>(setting()[k]||[]).some(x=>x.partId===id)));
+  sheet(id?'Edit part':'Add part',`<div class="grid2">${inp('pName','Part name',p.name)}${inp('pUnit','Counted in',p.unit,'text','placeholder="each, ft, lb…"')}</div>
+  <div class="grid2">${inp('pShop','At my shop',id?fmtN(l.shop):'','number','min="0" placeholder="0"')}${inp('pCost','Unit cost ($)',p.cost,'number')}${inp('pRe','Reorder at',p.reorder,'number')}</div>
+  <div class="grid2">${inp('pSku','Part number',p.sku)}${inp('pSup','Usual supplier',p.supplier)}</div>
+  ${id&&(l.ordered||l.alex||l.coming)?`<p class="note" style="margin:0">Also ${[l.ordered?qtyTxt(p,l.ordered)+' on order':'',l.alex?qtyTxt(p,l.alex)+" at Alex's":'',l.coming?qtyTxt(p,l.coming)+' coming from Alex':''].filter(Boolean).join(', ')}. Those change through supplier orders and Alex jobs.</p>`:''}`,
+  async()=>{if(!val('pName')){$('#pName').focus();return false}
+    return!!await save('parts',withShop({...p,id,name:val('pName'),unit:val('pUnit'),cost:num(val('pCost')),reorder:num(val('pRe')),sku:val('pSku'),supplier:val('pSup')},num(val('pShop'))))},
+  id&&!inUse?delB('parts',id):'')}
 
 function modelForm(id){const m=id?byId('models',id):{items:[]},parts=[...S.parts].sort((a,b)=>String(a.name).localeCompare(b.name));
   const q=pid=>num((m.items||[]).find(i=>i.partId===pid)?.qty)||'';
   sheet(id?'Edit stand model':'Add stand model',`<div class="grid2">${inp('mName','Model name',m.name)}${inp('mPrice','Sale price ($)',m.price,'number')}</div>
-  <div><label>Parts needed to build one stand</label>${parts.length?`<div class="scroll"><table><tbody>${parts.map(p=>`<tr><td>${esc(p.name)}<div class="sub">${onHand(p)} on hand${locOf(p).ordered?' · '+locOf(p).ordered+' on order':''}</div></td><td style="width:7.5em"><input type="number" inputmode="decimal" step="any" min="0" data-part="${esc(p.id)}" value="${q(p.id)}" placeholder="0" aria-label="Quantity of ${esc(p.name)}"></td></tr>`).join('')}</tbody></table></div><p class="note">Leave blank for parts this model doesn't use.</p>`:'<p class="note">Add parts on the Inventory page first, then set quantities here.</p>'}</div>`,
+  <div><label>Parts needed to build one stand</label>${parts.length?`<div class="scroll"><table><tbody>${parts.map(p=>`<tr><td>${esc(p.name)}<div class="sub">${qtyTxt(p,onHand(p))} at shop</div></td><td style="width:7.5em"><input type="number" inputmode="decimal" step="any" min="0" data-part="${esc(p.id)}" value="${q(p.id)}" placeholder="0" aria-label="Quantity of ${esc(p.name)}"></td></tr>`).join('')}</tbody></table></div><p class="note">Leave blank for parts this model doesn't use.</p>`:'<p class="note">Add parts on the Inventory page first, then set quantities here.</p>'}</div>`,
   async()=>{if(!val('mName')){$('#mName').focus();return false}const items=[...document.querySelectorAll('[data-part]')].map(x=>({partId:x.dataset.part,qty:num(x.value)})).filter(i=>i.qty>0);
     return!!await save('models',{id,name:val('mName'),price:num(val('mPrice')),items})},delB('models',id))}
 
 function buildForm(id){const m=byId('models',id),b=buildable(m);
-  sheet('Record build: '+esc(m.name),`<div class="grid2">${inp('kCount','Stands built',1,'number',`min="1" max="${b.n}"`)}${inp('kDate','Date',today(),'date')}</div>${inp('kNote','Note (optional)','')}<p class="note" style="margin:0">Parts come out of your shop's stock first, then Alex's. Current stock covers ${plural(b.n,'stand')}.</p>`,
-  async()=>{const n=Math.floor(num(val('kCount')));if(n<1||n>b.n){$('#kCount').focus();return false}
-    for(const r of b.rows){const l=locOf(byId('parts',r.p.id));let need=n*num(r.i.qty);const a=Math.min(l.shop,need);l.shop-=a;need-=a;l.alex-=need;await save('parts',withLoc(byId('parts',r.p.id),l))}
-    await save('builds',{modelId:id,modelName:m.name,count:n,date:val('kDate'),note:val('kNote')})})}
+  sheet('Record build: '+esc(m.name),`<div class="grid2">${inp('kCount','Stands built',1,'number',`min="1" max="${b.n}"`)}${inp('kDate','Date',today(),'date')}</div>${inp('kNote','Note (optional)','')}<p class="note" style="margin:0">Parts come out of your shop stock. It covers ${plural(b.n,'stand')}.</p>`,
+  async()=>{const n=Math.floor(num(val('kCount')));if(n<1||n>b.n){$('#kCount').focus();return false}return!!await ops.build(id,n,val('kDate'),val('kNote'))})}
 
 async function syncStaff(e){if(e.uid&&e.access!==false){const{error}=await sb.from('staff').upsert({user_id:e.uid,name:e.name,rate:rateOn(e),employee_id:e.id,updated_at:new Date().toISOString()});if(error)fail(error);else refresh()}}
 function empForm(id){const e=id?byId('employees',id):{};
@@ -620,7 +864,14 @@ document.addEventListener('click',async ev=>{const t=ev.target.closest('[data-a]
   case'filt':filt=id;render();break;
   case'newCust':custForm();break;case'editCust':custForm(id);break;case'openCust':openCust=id;render();break;case'closeCust':openCust=null;render();break;
   case'newPart':partForm();break;case'editPart':partForm(id);break;
-  case'pfilt':pfilt=id;render();break;case'move':moveForm(id);break;case'receive':moveForm(id,'ordered','shop');break;
+  case'pfilt':pfilt=id;render();break;case'migrate':migrateForm();break;
+  case'jfilt':jfilt=id;render();break;case'ofilt':ofilt=id;render();break;
+  case'newJob':jobForm();break;case'editJob':jobForm(id);break;case'recvJob':recvJobForm(id);break;case'payAlex':alexPayForm();break;case'unitSetup':unitSetupForm();break;
+  case'stage':{const j=byId('fab',id);await save('fab',{...j,stage:STAGENEXT[j.stage||'sent']});break}
+  case'newOrder':orderForm();break;case'editOrder':orderForm(id);break;case'recvOrder':recvOrderForm(id);break;
+  case'addLine':$('#oLines').insertAdjacentHTML('beforeend',olineRow());$('#oLines .oline:last-child .oPart').focus();break;
+  case'rmLine':t.closest('.oline').remove();break;
+  case'ai':aiForm();break;case'aiBack':aiForm(t.dataset.text);break;
   case'newModel':modelForm();break;case'editModel':modelForm(id);break;case'build':buildForm(id);break;
   case'newEmp':empForm();break;case'openDoc':openDoc(id,+t.dataset.i);break;case'delEmp':delEmpForm(id);break;case'editEmp':empForm(id);break;case'logHours':hoursForm(id);break;case'pay':payForm(id);break;
   case'openEmp':openEmp=id;render();break;case'closeEmp':openEmp=null;render();break;

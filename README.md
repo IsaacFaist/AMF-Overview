@@ -36,11 +36,39 @@ The database itself enforces this (row-level security in
 `supabase-setup.sql`), so employees can't reach customer, inventory or pay
 data even by calling the database directly.
 
+## Alex & orders
+
+- **One unit** = one frame + one upright. Set what raw material a unit takes,
+  what comes back, and Alex's charge per unit (default $75).
+- **Send material to Alex** creates a job: the material leaves your shop
+  stock. **Receive units** adds the frames and uprights to stock and the
+  charge to what you owe Alex. **Pay Alex** records payments.
+- **Supplier orders**: enter what you order; **Receive** adds it to stock.
+- The Inventory page's "On order", "At Alex's" and "Coming from Alex"
+  columns come from these, so you never edit them by hand.
+
+## Assistant (optional)
+
+The **Assistant** button (owner only) takes a quick summary like "ordered
+4 pins and 14 ft of 2in tube, paid Jace $200" and proposes the changes.
+Nothing is saved until you tick them and tap **Apply**. It runs as a
+Supabase Edge Function that calls Claude; the API key stays in Supabase.
+
+1. Get an API key at console.anthropic.com (API keys). Usage is billed
+   there, typically a few cents per summary.
+2. Supabase dashboard > **Edge Functions > Secrets**: add
+   `ANTHROPIC_API_KEY` with that key.
+3. **Edge Functions > Deploy a new function > Via editor**: name it
+   `assistant`, paste `supabase/functions/assistant/index.ts`, deploy.
+4. Open the function's **Details** and turn **Verify JWT** off. The
+   function checks for itself that the caller is signed in as the owner.
+
 ## Files
 
 - `index.html`: the app.
 - `config.js`: Supabase URL and anon key (public by design).
 - `supabase-setup.sql`: tables, access rules and sign-up handling.
+- `supabase/functions/assistant/`: the assistant's server code.
 - `vendor/`: a pinned copy of supabase-js 2.119.2 (MIT licence), so the app
   doesn't depend on a CDN.
 - `manifest.webmanifest`, `icon.svg`: lets phones add it to the home
