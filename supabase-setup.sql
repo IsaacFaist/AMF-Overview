@@ -141,3 +141,22 @@ drop policy if exists "approved employee logs own hours" on public.hours;
 create policy "approved employee logs own hours" on public.hours for insert
   with check (user_id = auth.uid() and start_time is not null and end_time is not null
               and exists (select 1 from public.staff s where s.user_id = auth.uid()));
+
+-- Manufacturing spec PDFs for stand models: a private storage bucket only
+-- the owner can read or change. Files open through short-lived links.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('specs', 'specs', false, 52428800, array['application/pdf'])
+on conflict (id) do update set public = false, file_size_limit = 52428800, allowed_mime_types = array['application/pdf'];
+
+drop policy if exists "admins read specs" on storage.objects;
+create policy "admins read specs" on storage.objects for select to authenticated
+  using (bucket_id = 'specs' and public.is_admin());
+drop policy if exists "admins add specs" on storage.objects;
+create policy "admins add specs" on storage.objects for insert to authenticated
+  with check (bucket_id = 'specs' and public.is_admin());
+drop policy if exists "admins change specs" on storage.objects;
+create policy "admins change specs" on storage.objects for update to authenticated
+  using (bucket_id = 'specs' and public.is_admin()) with check (bucket_id = 'specs' and public.is_admin());
+drop policy if exists "admins delete specs" on storage.objects;
+create policy "admins delete specs" on storage.objects for delete to authenticated
+  using (bucket_id = 'specs' and public.is_admin());

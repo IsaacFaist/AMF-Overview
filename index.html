@@ -108,6 +108,15 @@ tr.click{cursor:pointer}tr.click:hover td{background:var(--panel2)}
 h3+.line{border-top:0}
 .line b{font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
 .model{margin-top:14px}
+.docs{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.dhead{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.btn{display:inline-flex;align-items:center;font:500 14px Inter,sans-serif;border:1px solid var(--line);background:var(--panel2);color:var(--ink);border-radius:6px;padding:8px 14px;cursor:pointer;min-height:38px}
+.btn.sm{min-height:30px;padding:4px 10px;font-size:13px}.btn:hover{border-color:var(--faint)}
+.dlist{list-style:none;margin:6px 0 0;padding:0}
+.dlist li{display:flex;align-items:center;gap:12px;padding:6px 0;border-top:1px solid var(--line)}
+.dlist li:first-child{border-top:0}
+.dlist .doc{color:var(--acc);padding:4px 0;text-align:left;overflow-wrap:anywhere}
+.dlist .sub{margin-left:auto;white-space:nowrap}
 .mhead{display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:space-between;margin-bottom:10px}
 .can{font-size:30px;font-weight:600;line-height:1;font-variant-numeric:tabular-nums}
 .can small{font-size:13px;font-weight:400;color:var(--mute);margin-left:6px}
@@ -275,6 +284,7 @@ async function save(col,obj){const{id,...data}=obj;const nid=id||newId();data.up
   if(error){fail(error);return}
   const i=S[col].findIndex(x=>x.id===nid),rec={...data,id:nid};if(i>=0)S[col][i]=rec;else S[col].push(rec);render();refresh();return nid}
 async function del(kind,id){let q;
+  if(kind==='models'){const docs=(byId('models',id)?.docs||[]).map(d=>d.path);if(docs.length){const{error}=await sb.storage.from(BUCKET).remove(docs);if(error){fail(error,'Could not delete its documents');return}}}
   if(kind==='staff')q=sb.from('staff').delete().eq('user_id',id);
   else if(kind==='requests')q=sb.from('requests').delete().eq('user_id',id);
   else if(kind==='hours')q=sb.from('hours').delete().eq('id',id);
@@ -380,7 +390,7 @@ function inventory(){
    <div class="sub">${b.rows.length?`Parts cost ${money2(b.cost)} per stand${num(m.price)?` · Sale price ${money2(num(m.price))} · Margin ${money2(num(m.price)-b.cost)}`:''}`:'No parts list yet'}</div></div>
    <div class="seg"><span class="can">${b.n}<small>can be built${b.limit?' · limited by '+esc(b.limit.name):''}</small></span><button class="sm" data-a="editModel" data-id="${esc(m.id)}">Edit parts list</button><button class="sm pri" data-a="build" data-id="${esc(m.id)}" ${b.n?'':'disabled'}>Record build</button></div></div>
    ${b.rows.length?`<div class="scroll"><table class="stack"><thead><tr><th>Part</th><th class="n">Per stand</th><th class="n">On hand</th><th class="n">Enough for</th><th class="n">Needed for one more</th></tr></thead><tbody>${b.rows.map(r=>`<tr><td data-l="Part">${esc(r.p?.name||'Missing part')}</td><td class="n" data-l="Per stand">${num(r.i.qty)}</td><td class="n" data-l="On hand">${r.have}</td><td class="n ${r.can===b.n?'neg':''}" data-l="Enough for">${r.can}</td><td class="n" data-l="Needed for one more">${Math.max(0,(b.n+1)*num(r.i.qty)-r.have)||'—'}</td></tr>`).join('')}</tbody></table></div>`:''}
-   </div>`}).join(''):`<div class="empty"><b>No stand models yet</b>Add a model, then list the parts it takes to build one. The app works out how many you can build.</div>`}
+   ${docsBlock(m)}</div>`}).join(''):`<div class="empty"><b>No stand models yet</b>Add a model, then list the parts it takes to build one. The app works out how many you can build.</div>`}
   <div class="bar" style="margin-top:32px"><h2>Parts in stock</h2><button class="pri" data-a="newPart">Add part</button></div>
   ${parts.length?`<div class="panel"><div class="scroll"><table class="stack"><thead><tr><th>Part</th><th class="n">On hand</th><th class="n">Unit cost</th><th class="n">Stock value</th><th>Used in</th><th></th></tr></thead><tbody>
   ${parts.map(p=>{const lowp=num(p.reorder)>0&&num(p.qty)<=num(p.reorder);return`<tr><td data-l="Part"><span>${esc(p.name)}<div class="sub">${esc([p.sku,p.supplier].filter(Boolean).join(' · '))}</div></span></td>
@@ -410,6 +420,33 @@ function employees(){
   </tbody></table></div><p class="note" style="margin:12px 0 0">Total owed: ${money2(emps.reduce((a,e)=>a+st.get(e.id).owed,0))}. Balance = hours × the rate in effect on each day, minus payments.</p></div>`
   :`<div class="empty"><b>No employees yet</b>Add each person with their hourly rate, or approve them when they request access from the app.</div>`}${detail}
   ${dl?`<p style="margin-top:28px"><button class="sm" data-a="backup">Download a backup of all data</button></p>`:''}`}
+
+/* ---------- spec documents ---------- */
+const BUCKET='specs',MAXPDF=50*1024*1024,upNote={};
+const fsize=n=>n>=1048576?(n/1048576).toFixed(1)+' MB':Math.max(1,Math.round(n/1024))+' KB';
+const docsBlock=m=>{const d=m.docs||[];return`<div class="docs"><div class="dhead"><span class="sub">Manufacturing specs${d.length?' · '+d.length:''}</span>
+  <label class="btn sm" for="up-${esc(m.id)}">Add PDF</label><input type="file" id="up-${esc(m.id)}" accept="application/pdf,.pdf" multiple hidden data-up="${esc(m.id)}"></div>
+  ${d.length?`<ul class="dlist">${d.map((x,i)=>`<li><button class="link doc" data-a="openDoc" data-id="${esc(m.id)}" data-i="${i}">${esc(x.name)}</button><span class="sub">${fsize(num(x.size))} · ${fmtD(x.date)}</span><button class="sm link warn" data-a="delDoc" data-c="doc" data-id="${esc(m.id)}" data-i="${i}">Delete</button></li>`).join('')}</ul>`:'<p class="note" style="margin:6px 0 0">No spec documents yet.</p>'}
+  <p class="note ${upNote[m.id]?.[1]?'neg':''}" id="upMsg-${esc(m.id)}" ${upNote[m.id]?.[0]?'':'hidden'} style="margin:6px 0 0">${esc(upNote[m.id]?.[0]||'')}</p></div>`};
+async function uploadDocs(mid,files){const m=byId('models',mid);const say=(t,bad)=>{upNote[mid]=[t,bad];const el=$('#upMsg-'+mid);if(el){el.hidden=!t;el.textContent=t;el.classList.toggle('neg',!!bad)}};
+  const ok=[...files].filter(f=>/pdf$/i.test(f.type)||/\.pdf$/i.test(f.name)),bad=files.length-ok.length;
+  const big=ok.filter(f=>f.size>MAXPDF);const go=ok.filter(f=>f.size<=MAXPDF);
+  if(!go.length){say(bad?'Only PDF files can be added.':'That file is over 50 MB.',1);return}
+  const added=[];for(const [i,f] of go.entries()){say(`Uploading ${i+1} of ${go.length}: ${f.name}…`);
+    const path=`models/${mid}/${newId()}-${f.name.replace(/[^A-Za-z0-9._-]+/g,'_').slice(-80)}`;
+    const{error}=await sb.storage.from(BUCKET).upload(path,f,{contentType:'application/pdf',upsert:false});
+    if(error){say('Upload failed: '+error.message,1);break}added.push({path,name:f.name,size:f.size,date:today()})}
+  if(added.length){const cur=byId('models',mid)||m;await save('models',{...cur,docs:[...(cur.docs||[]),...added]})}
+  const skipped=(bad?bad+' non-PDF':'')+(bad&&big.length?', ':'')+(big.length?big.length+' over 50 MB':'');
+  if(added.length===go.length)say(skipped?`Added ${added.length}. Skipped ${skipped}.`:'',!!skipped)}
+async function openDoc(mid,i){const d=(byId('models',mid)?.docs||[])[i];if(!d)return;const w=window.open('','_blank');
+  const{data,error}=await sb.storage.from(BUCKET).createSignedUrl(d.path,600);
+  if(error||!data?.signedUrl){w?.close();setSync('Could not open that document.',1);return}
+  if(w)w.location.href=data.signedUrl;else location.href=data.signedUrl}
+async function delDoc(mid,i){const m=byId('models',mid),d=(m?.docs||[])[i];if(!d)return;
+  const{error}=await sb.storage.from(BUCKET).remove([d.path]);if(error){fail(error,'Could not delete');return}
+  await save('models',{...m,docs:m.docs.filter((_,j)=>j!==i)})}
+document.addEventListener('change',e=>{const t=e.target;if(t.dataset?.up&&t.files?.length){uploadDocs(t.dataset.up,t.files);t.value=''}});
 
 /* ---------- employee (staff) view ---------- */
 function staffView(){
@@ -538,7 +575,7 @@ document.addEventListener('submit',async ev=>{ev.preventDefault();const f=ev.tar
 $('#scrim').addEventListener('click',e=>{if(e.target.id==='scrim')closeSheet()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#scrim').hidden)closeSheet()});
 document.addEventListener('click',async ev=>{const t=ev.target.closest('[data-a]');if(!t)return;const a=t.dataset.a,id=t.dataset.id;
-  if(a!=='del'&&a!=='delRow'&&a!=='decline')armed=null;
+  if(!['del','delRow','decline','delDoc'].includes(a))armed=null;
   switch(a){
   case'signout':await sb.auth.signOut();break;
   case'close':closeSheet();break;
@@ -549,11 +586,11 @@ document.addEventListener('click',async ev=>{const t=ev.target.closest('[data-a]
   case'newPart':partForm();break;case'editPart':partForm(id);break;
   case'qty':{const p=byId('parts',id);await save('parts',{...p,qty:Math.max(0,num(p.qty)+num(t.dataset.d))});break}
   case'newModel':modelForm();break;case'editModel':modelForm(id);break;case'build':buildForm(id);break;
-  case'newEmp':empForm();break;case'delEmp':delEmpForm(id);break;case'editEmp':empForm(id);break;case'logHours':hoursForm(id);break;case'pay':payForm(id);break;
+  case'newEmp':empForm();break;case'openDoc':openDoc(id,+t.dataset.i);break;case'delEmp':delEmpForm(id);break;case'editEmp':empForm(id);break;case'logHours':hoursForm(id);break;case'pay':payForm(id);break;
   case'openEmp':openEmp=id;render();break;case'closeEmp':openEmp=null;render();break;
   case'approve':t.disabled=true;await approve(id);break;
-  case'del':case'delRow':case'decline':{const key=a+(t.dataset.c||'')+'/'+id;if(armed!==key){armed=key;const old=t.textContent;t.textContent='Confirm';setTimeout(()=>{if(armed===key){armed=null;if(t.isConnected)t.textContent=old}},3500);break}
-    armed=null;await del(a==='decline'?'requests':t.dataset.c,id);if(a==='del')closeSheet();if(id===openCust)openCust=null;break}
+  case'delDoc':case'del':case'delRow':case'decline':{const key=a+(t.dataset.c||'')+'/'+id+'/'+(t.dataset.i||'');if(armed!==key){armed=key;const old=t.textContent;t.textContent='Confirm';setTimeout(()=>{if(armed===key){armed=null;if(t.isConnected)t.textContent=old}},3500);break}
+    armed=null;if(a==='delDoc'){await delDoc(id,+t.dataset.i);break}await del(a==='decline'?'requests':t.dataset.c,id);if(a==='del')closeSheet();if(id===openCust)openCust=null;break}
   case'backup':{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(S,null,1)],{type:'application/json'}));a.download='amf-backup-'+today()+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000);break}
   }});
 addEventListener('hashchange',render);
