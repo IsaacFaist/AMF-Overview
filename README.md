@@ -1,0 +1,52 @@
+# AMF Overview
+
+Back-office web app for AMF: wheel batch tracking, customers and lifetime
+value, wheel-stand parts inventory, and employee hours and pay.
+
+- **Hosting:** GitHub Pages: `https://isaacfaist.github.io/AMF-Overview/`.
+  Every push to `main` deploys it (`.github/workflows/pages.yml`).
+- **Data and logins:** Supabase (free tier is plenty).
+
+## One-time setup (about 10 minutes)
+
+1. Create a free account at supabase.com and a new project. Pick any
+   name and a database password, and save that password somewhere safe.
+2. In the project, open **SQL Editor**, paste all of `supabase-setup.sql`,
+   and click **Run**.
+3. Open **Project Settings > API**. Copy the **Project URL** and the
+   **anon public** key into `config.js`. Never use the `service_role` key.
+4. Open **Authentication > URL Configuration**. Set **Site URL** to the
+   app's address (the link above), and add it under
+   **Redirect URLs** too. This makes confirmation and password-reset
+   emails link back to the app.
+5. Deploy (push to `main`), open the app, and **create your account
+   first**. The first account to sign up becomes the owner (admin).
+
+## Employees
+
+1. An employee opens the app and taps **Create an account** with their
+   name, email and a password.
+2. Their request appears on your **Employees** page. Match them to an
+   existing employee or add them as new, then approve.
+3. From then on they only see **My hours**: their hours, a form to log
+   more, and their hourly rate greyed out. They can delete their own
+   entries from the last 7 days.
+
+The database itself enforces this (row-level security in
+`supabase-setup.sql`), so employees can't reach customer, inventory or pay
+data even by calling the database directly.
+
+## Files
+
+- `index.html`: the app.
+- `config.js`: Supabase URL and anon key (public by design).
+- `supabase-setup.sql`: tables, access rules and sign-up handling.
+- `vendor/`: a pinned copy of supabase-js 2.119.2 (MIT licence), so the app
+  doesn't depend on a CDN.
+- `manifest.webmanifest`, `icon.svg`: lets phones add it to the home
+  screen like an app.
+
+## Backups
+
+The Employees page has **Download a backup of all data** (JSON). Supabase's
+free tier doesn't include automatic backups, so download one now and then.

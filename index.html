@@ -1,0 +1,526 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>AMF Overview</title>
+<meta name="theme-color" content="#151a21">
+<meta name="robots" content="noindex">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="AMF">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a company back office, read at a glance, nothing loud
+   IDEA a plain business ledger: tables, totals and one clear status per row
+   PICTURE the due board: each batch in house as a bar from drop-off to due date, today marked
+   COLOUR fixed dark: charcoal ground, slate panels, soft white ink, one muted steel blue; status colours desaturated
+   TYPE Inter throughout, weights 400/500/600
+   LAYOUT app bar + tabs; figures row, due board, two panels; tables stack into rows on phones */
+:root{color-scheme:dark;--bg:#0e1116;--panel:#151a21;--panel2:#1b212a;--line:#262d37;--ink:#e4e7eb;--mute:#8d97a5;--faint:#5d6674;
+--acc:#7f9fc6;--accbg:#2c405b;--ok:#76a58b;--okbg:#1c2b24;--warn:#c4a56f;--warnbg:#2d271b;--bad:#c98282;--badbg:#311f21}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{background:var(--bg)}
+body{color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;margin:0;overflow-x:clip;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1240px;margin:0 auto;padding-left:max(4vw,16px,env(safe-area-inset-left,0px));padding-right:max(4vw,16px,env(safe-area-inset-right,0px))}
+header{background:var(--panel);border-bottom:1px solid var(--line)}
+.top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding-block:16px 6px}
+.brand{font-size:20px;font-weight:600;letter-spacing:-.01em;margin:0}
+.brand small{font-size:13px;font-weight:400;color:var(--mute);margin-left:10px}
+.right{display:flex;align-items:center;gap:12px}
+.sync{font-size:13px;color:var(--mute)}
+.sync.err{color:var(--bad)}
+nav{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none}
+nav a{font-size:14px;font-weight:500;padding:10px 14px;color:var(--mute);text-decoration:none;border-bottom:2px solid transparent;white-space:nowrap}
+nav a:hover{color:var(--ink)}
+nav a.on{color:var(--ink);border-color:var(--acc)}
+main{padding-block:24px 80px}
+h2{font-size:22px;font-weight:600;letter-spacing:-.01em;margin:0}
+h3{font-size:15px;font-weight:600;margin:0 0 10px}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:14px}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(10.5em,1fr));gap:12px;margin-bottom:18px}
+.fig{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px 16px}
+.fig .l{font-size:13px;color:var(--mute)}
+.fig b{display:block;font-size:26px;font-weight:600;letter-spacing:-.01em;line-height:1.25;white-space:nowrap;font-variant-numeric:tabular-nums}
+.fig .s{font-size:13px;color:var(--faint)}
+.fig b.bad{color:var(--bad)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:18px}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;margin-top:16px}
+@media(max-width:760px){.cols{grid-template-columns:minmax(0,1fr)}}
+button{font:500 14px Inter,sans-serif;border:1px solid var(--line);background:var(--panel2);color:var(--ink);border-radius:6px;padding:8px 14px;cursor:pointer;min-height:38px}
+button:hover{border-color:var(--faint)}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+button.pri{background:var(--accbg);border-color:#3d5677;color:#e9f0f8}
+button.pri:hover{border-color:var(--acc)}
+button.sm{min-height:30px;padding:4px 10px;font-size:13px}
+button.warn{color:var(--bad)}
+button.link{background:none;border:0;color:var(--mute);padding:4px 6px;min-height:30px}
+button.link:hover{color:var(--ink)}
+.seg{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.tabs{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.tabs button{border:0;border-radius:0;background:none;color:var(--mute);min-height:34px}
+.tabs button+button{border-left:1px solid var(--line)}
+.tabs button.on{background:var(--panel2);color:var(--ink)}
+input,select,textarea{font:15px Inter,sans-serif;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:9px 10px;width:100%}
+input:disabled{color:var(--faint);background:var(--panel2);cursor:not-allowed}
+input::placeholder{color:var(--faint)}
+label{display:block;font-size:13px;font-weight:500;color:var(--mute)}
+label>input,label>select,label>textarea{margin-top:5px;font-weight:400}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(11em,1fr));gap:12px}
+.checks{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.checks label{display:flex;align-items:center;gap:7px;border:1px solid var(--line);border-radius:6px;padding:6px 10px;color:var(--ink);font-weight:400;cursor:pointer}
+.checks input{width:auto;margin:0;accent-color:var(--acc)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th{font-size:12px;color:var(--mute);text-align:left;font-weight:500;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:10px;border-bottom:1px solid var(--line);vertical-align:middle}
+tbody tr:last-child td{border-bottom:0}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+td.a{text-align:right;white-space:nowrap}
+tr.click{cursor:pointer}tr.click:hover td{background:var(--panel2)}
+.sub{font-size:13px;color:var(--mute)}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:13px;white-space:nowrap;color:var(--mute)}
+.pill::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.p-received{color:var(--mute)}.p-progress{color:var(--acc)}.p-ready{color:var(--ok)}.p-picked{color:var(--faint)}.p-late{color:var(--bad)}.p-soon{color:var(--warn)}
+.chip{display:inline-block;font-size:12px;border:1px solid var(--line);border-radius:4px;padding:0 6px;margin:2px 4px 0 0;color:var(--mute);white-space:nowrap}
+.qty{display:inline-flex;align-items:center;gap:4px}.qty button{min-height:28px;width:28px;padding:0}
+.qty b{min-width:2.6em;text-align:center;font-weight:500}
+.brow{display:grid;grid-template-columns:minmax(8em,14em) minmax(0,1fr);gap:12px;align-items:center;padding:5px 0;cursor:pointer}
+.brow:hover .nm{color:var(--acc)}
+.brow .nm{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.brow .nm span{color:var(--mute)}
+.track{position:relative;height:24px;background:var(--panel2);border-radius:4px}
+.span{position:absolute;top:4px;bottom:4px;border-radius:3px;background:#3a4350;display:flex;align-items:center;justify-content:flex-end;padding:0 7px;color:var(--ink);font-size:12px;white-space:nowrap;overflow:hidden}
+.span.progress{background:#33496a}.span.ready{background:#2c4a3b}.span.late{background:#5a3234}
+.today{position:absolute;top:-5px;bottom:-5px;width:1px;background:var(--ink);opacity:.7;pointer-events:none}
+.axis{display:grid;grid-template-columns:minmax(8em,14em) minmax(0,1fr);gap:12px;font-size:12px;color:var(--faint);margin-top:4px}
+.axis div:last-child{display:flex;justify-content:space-between}
+.legend{display:flex;flex-wrap:wrap;gap:14px;margin-top:12px;font-size:12px;color:var(--mute)}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+@media(max-width:600px){.brow,.axis{grid-template-columns:minmax(0,1fr)}.brow{gap:3px}.axis div:first-child{display:none}}
+.line{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
+h3+.line{border-top:0}
+.line b{font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.model{margin-top:14px}
+.mhead{display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:space-between;margin-bottom:10px}
+.can{font-size:30px;font-weight:600;line-height:1;font-variant-numeric:tabular-nums}
+.can small{font-size:13px;font-weight:400;color:var(--mute);margin-left:6px}
+.empty{border:1px dashed var(--line);border-radius:8px;padding:28px;text-align:center;color:var(--mute)}
+.empty b{display:block;color:var(--ink);font-weight:600;margin-bottom:4px}
+.neg{color:var(--bad)}.pos{color:var(--ok)}
+.note{font-size:13px;color:var(--mute)}
+#scrim{position:fixed;inset:0;background:rgba(4,6,9,.7);display:flex;align-items:flex-start;justify-content:center;padding:max(5vh,16px) 12px;overflow-y:auto;z-index:20}
+#sheet{background:var(--panel);border-radius:10px;width:min(620px,100%);padding:22px;border:1px solid var(--line)}
+#sheet h2{font-size:18px;margin-bottom:16px}
+#sheet form{display:grid;gap:14px}
+.foot{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;margin-top:4px}
+.gate{min-height:100vh;display:grid;place-items:center;padding:24px 16px}
+.gate form{width:min(360px,100%);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:28px;display:grid;gap:14px}
+.gate .brand{font-size:22px}
+.req{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:end;padding:12px 0;border-top:1px solid var(--line)}
+.req:first-of-type{border-top:0}
+@media(max-width:600px){
+ .stack thead{display:none}.stack tr{display:grid;padding:10px 0;border-bottom:1px solid var(--line)}
+ .stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 0;text-align:right}
+ .stack td::before{content:attr(data-l);color:var(--mute);font-size:13px;text-align:left}
+ .stack td.a{justify-content:flex-end}.stack td.a::before{content:none}
+ .req{grid-template-columns:minmax(0,1fr)}
+ .stack tr:last-child{border-bottom:0}
+ nav a{padding:10px 9px}
+}
+.gate .msg{margin:0}
+.gate .alt{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+header{padding-top:env(safe-area-inset-top,0px)}
+</style>
+</head>
+<body>
+
+<div id="gate" class="gate" hidden>
+  <form id="authForm" novalidate>
+    <div><p class="brand">AMF Overview</p><p class="note" id="authSub" style="margin:4px 0 0">Sign in to continue.</p></div>
+    <label id="nameRow" hidden>Your name<input id="authName" autocomplete="name"></label>
+    <label id="emailRow">Email<input id="authEmail" type="email" autocomplete="email" inputmode="email"></label>
+    <label id="passRow">Password<input id="authPass" type="password" autocomplete="current-password"></label>
+    <p class="note msg" id="authMsg" hidden></p>
+    <button class="pri" type="submit" id="authBtn">Sign in</button>
+    <div class="alt"><button type="button" class="link" data-mode="signup" id="toSignup">Create an account</button><button type="button" class="link" data-mode="reset" id="toReset">Forgot password</button><button type="button" class="link" data-mode="signin" id="toSignin" hidden>Back to sign in</button></div>
+  </form>
+</div>
+<div id="setup" class="gate" hidden>
+  <div class="panel" style="max-width:460px"><p class="brand">AMF Overview</p><p class="note">This copy isn't connected to its database yet. Add the Supabase project URL and anon key to <b style="color:var(--ink)">config.js</b>, as described in the README.</p></div>
+</div>
+
+<div id="app" hidden>
+<header><div class="wrap">
+  <div class="top"><p class="brand" id="brand">AMF Overview</p><div class="right"><span class="sync" id="sync">Connecting…</span><button class="sm link" data-a="signout">Sign out</button></div></div>
+  <nav id="nav"><a href="#overview">Overview</a><a href="#batches">Batches</a><a href="#customers">Customers</a><a href="#inventory">Inventory</a><a href="#employees">Employees</a></nav>
+</div></header>
+<main class="wrap" id="main"></main>
+</div>
+<div id="scrim" hidden><div id="sheet" role="dialog" aria-modal="true"></div></div>
+
+<script src="vendor/supabase.js"></script>
+<script src="config.js"></script>
+<script>
+{
+const COLS=['customers','batches','parts','models','builds','employees','time','payments'];
+const S={ehours:{},requests:[]};COLS.forEach(c=>S[c]=[]);
+let sb=null,session=null,role=null,uid=null,me={staff:null,req:null,hours:[]},dl=true;
+let ready=false,chan=null,refreshT=null,filt='house',openEmp=null,openCust=null,armed=null,onSubmit=null,authMode='signin';
+const WORK=['Full polish','Lip polish','Brushed finish','Strip & refinish','Clear coat','Ceramic coat','Curb rash repair','Straighten'];
+const STAT={received:'Received',progress:'In progress',ready:'Ready for pickup',picked:'Picked up'};
+const NEXT={received:'progress',progress:'ready',ready:'picked'};
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const num=v=>{const n=parseFloat(v);return isFinite(n)?n:0};
+const money=n=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:0}).format(n||0);
+const money2=n=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(n||0);
+const hrs=n=>(+num(n).toFixed(2)).toLocaleString('en-US');
+const iso=d=>new Date(d.getTime()-d.getTimezoneOffset()*6e4).toISOString().slice(0,10);
+const today=()=>iso(new Date());
+const addDays=(s,n)=>{const d=new Date(s+'T12:00');d.setDate(d.getDate()+n);return iso(d)};
+const days=(a,b)=>Math.round((new Date(b+'T12:00')-new Date(a+'T12:00'))/864e5);
+const weekStart=()=>addDays(today(),-((new Date().getDay()+6)%7));
+const fmtD=s=>s?new Date(s+'T12:00').toLocaleDateString('en-US',{month:'short',day:'numeric'}):'—';
+const byId=(c,id)=>S[c].find(x=>x.id===id);
+const custName=id=>byId('customers',id)?.name||'Unknown customer';
+const plural=(n,w,p)=>n+' '+(n==1?w:(p||w+'s'));
+
+/* ---------- sign in ---------- */
+const AUTH={signin:['Sign in to continue.','Sign in'],signup:['Create an account. The owner approves new accounts before they can log hours.','Create account'],reset:['Enter your email and we\'ll send a link to reset your password.','Send reset link'],newpass:['Choose a new password.','Save password']};
+function authMsg(t,bad){const m=$('#authMsg');m.textContent=t||'';m.hidden=!t;m.classList.toggle('neg',!!bad)}
+function setMode(m){authMode=m;$('#authSub').textContent=AUTH[m][0];$('#authBtn').textContent=AUTH[m][1];
+  $('#nameRow').hidden=m!=='signup';$('#emailRow').hidden=m==='newpass';$('#passRow').hidden=m==='reset';
+  $('#authPass').autocomplete=m==='signin'?'current-password':'new-password';
+  $('#toSignup').hidden=m!=='signin';$('#toReset').hidden=m!=='signin';$('#toSignin').hidden=m==='signin'||m==='newpass';authMsg('')}
+function showGate(m){$('#app').hidden=true;$('#authPass').value='';$('#gate').hidden=false;setMode(m||'signin');setTimeout(()=>(m==='newpass'?$('#authPass'):$('#authEmail')).focus(),30)}
+function showApp(){$('#gate').hidden=true;$('#app').hidden=false;render()}
+document.querySelectorAll('[data-mode]').forEach(b=>b.addEventListener('click',()=>setMode(b.dataset.mode)));
+$('#authForm').addEventListener('submit',async e=>{e.preventDefault();e.stopPropagation();
+  const email=$('#authEmail').value.trim(),password=$('#authPass').value,name=$('#authName').value.trim(),btn=$('#authBtn');
+  if(authMode!=='newpass'&&!email){authMsg('Enter your email.',1);return}
+  if(authMode!=='reset'&&password.length<(authMode==='signin'?1:8)){authMsg(authMode==='signin'?'Enter your password.':'Use at least 8 characters.',1);return}
+  if(authMode==='signup'&&!name){authMsg('Enter your name.',1);return}
+  btn.disabled=true;let r;
+  try{
+    if(authMode==='signin')r=await sb.auth.signInWithPassword({email,password});
+    else if(authMode==='signup'){r=await sb.auth.signUp({email,password,options:{data:{name},emailRedirectTo:location.origin+location.pathname}});
+      if(!r.error&&!r.data.session){setMode('signin');authMsg('Account created. Check your email to confirm it, then sign in.')}}
+    else if(authMode==='reset'){r=await sb.auth.resetPasswordForEmail(email,{redirectTo:location.origin+location.pathname});if(!r.error){setMode('signin');authMsg('If that email has an account, a reset link is on its way.')}}
+    else if(authMode==='newpass'){r=await sb.auth.updateUser({password});if(!r.error){history.replaceState(null,'',location.pathname);start(r.data.user)}}
+    if(r?.error)authMsg(r.error.message,1);
+  }catch(x){authMsg('Could not reach the server. Check your connection.',1)}
+  btn.disabled=false});
+
+/* ---------- derived ---------- */
+const inHouse=()=>S.batches.filter(b=>b.status!=='picked');
+function custStats(id){const bs=S.batches.filter(b=>b.customerId===id);
+  return{bs,ltv:bs.reduce((a,b)=>a+num(b.value),0),wheels:bs.reduce((a,b)=>a+num(b.wheels),0),house:bs.filter(b=>b.status!=='picked').reduce((a,b)=>a+num(b.value),0),last:bs.map(b=>b.received).sort().pop()}}
+function rateOn(e,date){const r=(e.rates&&e.rates.length?e.rates:[{from:'',rate:e.rate}]).filter(x=>!x.from||x.from<=(date||today())).sort((a,b)=>String(a.from).localeCompare(String(b.from)));return num((r.pop()||{rate:e.rate}).rate)}
+function entriesFor(e){const own=S.time.filter(x=>x.employeeId===e.id).map(x=>({...x,src:'time',rate:x.rate!=null&&x.rate!==''?num(x.rate):rateOn(e,x.date)}));
+  const app=(e.uid?S.ehours[e.uid]||[]:[]).map(x=>({...x,src:'hours',rate:rateOn(e,x.date),byEmp:true}));return own.concat(app)}
+function empStats(e){const t=entriesFor(e),p=S.payments.filter(x=>x.employeeId===e.id),wk=weekStart();
+  const earned=t.reduce((a,x)=>a+num(x.hours)*x.rate,0),paid=p.reduce((a,x)=>a+num(x.amount),0);
+  return{t,p,earned,paid,owed:earned-paid,hours:t.reduce((a,x)=>a+num(x.hours),0),week:t.filter(x=>x.date>=wk).reduce((a,x)=>a+num(x.hours),0)}}
+function buildable(m){const items=(m.items||[]).filter(i=>num(i.qty)>0);if(!items.length)return{n:0,limit:null,rows:[],cost:0};
+  let n=Infinity,limit=null;const rows=items.map(i=>{const p=byId('parts',i.partId);const have=p?num(p.qty):0;const can=Math.floor(have/num(i.qty));if(can<n){n=can;limit=p}return{i,p,have,can}});
+  return{n,limit,rows,cost:rows.reduce((a,r)=>a+num(r.p?.cost)*num(r.i.qty),0)}}
+function dueState(b){if(b.status==='picked')return['picked','Out '+fmtD(b.pickedUp)];if(b.status==='ready')return['ready','Ready'];if(!b.due)return['received','No due date'];const d=days(today(),b.due);
+  if(d<0)return['late',plural(-d,'day')+' overdue'];if(d==0)return['late','Due today'];if(d<=3)return['soon','Due in '+plural(d,'day')];return['received','Due '+fmtD(b.due)]}
+
+/* ---------- data (Supabase) ---------- */
+function setSync(t,err){const s=$('#sync');s.textContent=t;s.classList.toggle('err',!!err)}
+function fail(e,what){console.error(e);setSync((what||'Could not save')+'. '+(e?.message?.includes('fetch')?'Check your connection and try again.':'Try again.'),1)}
+const newId=()=>(crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2));
+async function all(q){const out=[];for(let from=0;;from+=1000){const{data,error}=await q().range(from,from+999);if(error)throw error;out.push(...data);if(data.length<1000)return out}}
+const hourRow=h=>({id:h.id,date:h.date,hours:num(h.hours),note:h.note||'',updated:Date.parse(h.created_at)||0});
+async function load(){
+  try{
+    if(role==='admin'){
+      const[recs,hrs,reqs]=await Promise.all([all(()=>sb.from('records').select('col,id,data').order('col').order('id')),all(()=>sb.from('hours').select('*').order('id')),all(()=>sb.from('requests').select('*').order('created_at'))]);
+      COLS.forEach(c=>S[c]=[]);recs.forEach(r=>{if(S[r.col])S[r.col].push({...r.data,id:r.id})});
+      S.ehours={};hrs.forEach(h=>(S.ehours[h.user_id]=S.ehours[h.user_id]||[]).push(hourRow(h)));
+      S.requests=reqs.map(r=>({id:r.user_id,name:r.name,email:r.email,date:String(r.created_at).slice(0,10)}));
+    }else{
+      const[st,rq,hrs]=await Promise.all([sb.from('staff').select('*').eq('user_id',uid).maybeSingle(),sb.from('requests').select('*').eq('user_id',uid).maybeSingle(),all(()=>sb.from('hours').select('*').eq('user_id',uid).order('id'))]);
+      if(st.error)throw st.error;me.staff=st.data;me.req=rq.data;me.hours=hrs.map(hourRow);
+    }
+    ready=true;setSync('Saved · synced');render();
+  }catch(e){fail(e,'Could not load data')}}
+const refresh=()=>{clearTimeout(refreshT);refreshT=setTimeout(load,250)};
+async function save(col,obj){const{id,...data}=obj;const nid=id||newId();data.updated=Date.now();
+  const{error}=await sb.from('records').upsert({col,id:nid,data,updated_at:new Date().toISOString()});
+  if(error){fail(error);return}
+  const i=S[col].findIndex(x=>x.id===nid),rec={...data,id:nid};if(i>=0)S[col][i]=rec;else S[col].push(rec);render();refresh();return nid}
+async function del(kind,id){let q;
+  if(kind==='staff')q=sb.from('staff').delete().eq('user_id',id);
+  else if(kind==='requests')q=sb.from('requests').delete().eq('user_id',id);
+  else if(kind==='hours')q=sb.from('hours').delete().eq('id',id);
+  else q=sb.from('records').delete().eq('col',kind).eq('id',id);
+  const{error}=await q;if(error){fail(error,'Could not delete');return}
+  if(S[kind])S[kind]=S[kind].filter(x=>x.id!==id);if(kind==='hours')me.hours=me.hours.filter(x=>x.id!==id);render();refresh()}
+async function start(u){
+  uid=u.id;session={user:u};setSync('Loading…');
+  const{data:adm}=await sb.from('admins').select('user_id').eq('user_id',uid).maybeSingle();
+  role=adm?'admin':'staff';document.body.dataset.role=role;$('#nav').hidden=role!=='admin';
+  if(role!=='admin')$('#brand').innerHTML='AMF Overview<small>My hours</small>';
+  showApp();await load();
+  if(chan)sb.removeChannel(chan);
+  chan=sb.channel('amf-'+uid).on('postgres_changes',{event:'*',schema:'public'},refresh).subscribe();
+}
+function stop(){if(chan){sb.removeChannel(chan);chan=null}role=null;uid=null;ready=false;COLS.forEach(c=>S[c]=[]);S.ehours={};S.requests=[];me={staff:null,req:null,hours:[]};$('#brand').textContent='AMF Overview';openEmp=openCust=null}
+async function boot(){
+  const cfg=window.AMF_CONFIG||{};
+  if(!window.supabase||!cfg.supabaseUrl||!cfg.supabaseAnonKey){$('#setup').hidden=false;return}
+  sb=window.supabase.createClient(cfg.supabaseUrl,cfg.supabaseAnonKey);
+  let recovering=/type=recovery/.test(location.hash);
+  sb.auth.onAuthStateChange((ev,s)=>{
+    if(ev==='PASSWORD_RECOVERY'){recovering=true;showGate('newpass');return}
+    if(ev==='SIGNED_OUT'){stop();showGate()}
+    if(ev==='SIGNED_IN'&&s&&!recovering&&s.user.id!==uid)setTimeout(()=>start(s.user));
+  });
+  const{data}=await sb.auth.getSession();
+  if(recovering)showGate('newpass');else if(data.session)start(data.session.user);else showGate();
+}
+addEventListener('focus',()=>{if(ready)refresh()});
+
+/* ---------- views ---------- */
+const views={overview,batches,customers,inventory,employees};
+function route(){const h=location.hash.slice(1);return views[h]?h:'overview'}
+function render(){if($('#app').hidden)return;
+  if(role==='staff'){$('#brand').innerHTML='AMF Overview<small>My hours</small>';$('#main').innerHTML=staffView();return}
+  const r=route();document.querySelectorAll('#nav a').forEach(a=>a.classList.toggle('on',a.getAttribute('href')==='#'+r));$('#main').innerHTML=views[r]()}
+
+function overview(){
+  const ih=inHouse(),wheels=ih.reduce((a,b)=>a+num(b.wheels),0),val=ih.reduce((a,b)=>a+num(b.value),0);
+  const open=ih.filter(b=>b.status!=='ready'),late=open.filter(b=>b.due&&b.due<today()).length,week=open.filter(b=>b.due&&days(today(),b.due)<=7).length;
+  const owed=S.employees.reduce((a,e)=>a+empStats(e).owed,0);
+  const stands=S.models.map(m=>({m,b:buildable(m)}));
+  const low=S.parts.filter(p=>num(p.reorder)>0&&num(p.qty)<=num(p.reorder));
+  return`<div class="figs">
+   <div class="fig"><div class="l">Wheels in house</div><b>${wheels}</b><div class="s">${plural(ih.length,'batch','batches')}</div></div>
+   <div class="fig"><div class="l">Job value in house</div><b>${money(val)}</b><div class="s">${ih.filter(b=>b.status==='ready').length} ready for pickup</div></div>
+   <div class="fig"><div class="l">Due in 7 days</div><b class="${late?'bad':''}">${week}</b><div class="s">${late?late+' overdue':'none overdue'}</div></div>
+   <div class="fig"><div class="l">Owed to employees</div><b>${money2(owed)}</b><div class="s">${plural(S.employees.length,'employee')}</div></div>
+   <div class="fig"><div class="l">Stands buildable</div><b>${stands.length?stands.reduce((a,s)=>a+s.b.n,0):'—'}</b><div class="s">from current stock</div></div>
+  </div>
+  ${S.requests.length?`<div class="panel" style="margin-bottom:16px"><div class="bar" style="margin:0"><span>${plural(S.requests.length,'employee is','employees are')} waiting for app access.</span><a href="#employees"><button class="sm">Review</button></a></div></div>`:''}
+  <div class="panel"><div class="bar"><h3 style="margin:0">Due board</h3><button class="pri sm" data-a="newBatch">Check in wheels</button></div>${board(ih)}</div>
+  <div class="cols">
+   <div class="panel"><h3>Stand builds</h3>${stands.length?stands.map(({m,b})=>`<div class="line"><div>${esc(m.name)}<div class="sub">${b.limit?'Limited by '+esc(b.limit.name):'No parts list yet'}</div></div><b>${b.n} buildable</b></div>`).join(''):'<p class="note">Add a stand model and its parts list on the Inventory page.</p>'}</div>
+   <div class="panel"><h3>Low stock</h3>${low.length?low.map(p=>`<div class="line"><div>${esc(p.name)}<div class="sub">Reorder at ${num(p.reorder)}</div></div><b class="neg">${num(p.qty)} on hand</b></div>`).join(''):'<p class="note">No parts at or below their reorder point.</p>'}</div>
+  </div>`}
+
+function board(ih){
+  if(!ih.length)return`<div class="empty"><b>No wheels in house</b>Check in a customer's wheels and each batch appears here, from drop-off to due date.</div>`;
+  const list=[...ih].sort((a,b)=>(a.due||'9999').localeCompare(b.due||'9999'));
+  let lo=list.reduce((a,b)=>b.received&&b.received<a?b.received:a,today()),hi=list.reduce((a,b)=>b.due&&b.due>a?b.due:a,addDays(today(),7));
+  lo=addDays(lo,-1);hi=addDays(hi,1);const span=Math.max(days(lo,hi),1),x=d=>Math.max(0,Math.min(100,days(lo,d)/span*100));
+  return`${list.map(b=>{const s=x(b.received||today()),e=x(b.due||addDays(today(),1)),l=b.due&&b.due<today()&&b.status!=='ready';
+   return`<div class="brow" data-a="editBatch" data-id="${esc(b.id)}"><div class="nm">${esc(custName(b.customerId))} <span>· ${num(b.wheels)} wheels</span></div>
+   <div class="track"><div class="span ${l?'late':esc(b.status)}" style="left:${s}%;width:${Math.max(e-s,3)}%">${esc(fmtD(b.due))}</div><div class="today" style="left:${x(today())}%"></div></div></div>`}).join('')}
+   <div class="axis"><div></div><div><span>${fmtD(lo)}</span><span>Today, ${fmtD(today())}</span><span>${fmtD(hi)}</span></div></div>
+   <div class="legend"><span><i style="background:#3a4350"></i>Received</span><span><i style="background:#33496a"></i>In progress</span><span><i style="background:#2c4a3b"></i>Ready</span><span><i style="background:#5a3234"></i>Overdue</span></div>`}
+
+function batchRows(list,showCust=true){return`<div class="scroll"><table class="stack"><thead><tr>${showCust?'<th>Customer</th>':''}<th class="n">Wheels</th><th>Work</th><th>In</th><th>Due</th><th>Status</th><th class="n">Value</th><th></th></tr></thead><tbody>
+  ${list.map(b=>{const[cl,tx]=dueState(b);return`<tr>${showCust?`<td data-l="Customer"><span>${esc(custName(b.customerId))}${b.desc?`<div class="sub">${esc(b.desc)}</div>`:''}</span></td>`:''}
+  <td class="n" data-l="Wheels">${num(b.wheels)}</td><td data-l="Work"><span>${(b.work||[]).map(w=>`<span class="chip">${esc(w)}</span>`).join('')||'—'}</span></td>
+  <td data-l="In">${fmtD(b.received)}</td><td data-l="Due"><span class="pill p-${cl}">${esc(tx)}</span></td>
+  <td data-l="Status"><span>${STAT[b.status]||''}${b.paid?'<div class="sub">Paid</div>':''}</span></td><td class="n" data-l="Value">${money2(num(b.value))}</td>
+  <td class="a">${NEXT[b.status]?`<button class="sm" data-a="advance" data-id="${esc(b.id)}">Mark ${STAT[NEXT[b.status]].toLowerCase()}</button> `:''}<button class="sm link" data-a="editBatch" data-id="${esc(b.id)}">Edit</button></td></tr>`}).join('')}</tbody></table></div>`}
+
+function batches(){
+  const f={house:b=>b.status!=='picked',ready:b=>b.status==='ready',done:b=>b.status==='picked',all:()=>true}[filt];
+  const list=S.batches.filter(f).sort((a,b)=>filt==='done'?(b.pickedUp||'').localeCompare(a.pickedUp||''):(a.due||'9999').localeCompare(b.due||'9999'));
+  return`<div class="bar"><h2>Batches</h2><button class="pri" data-a="newBatch">Check in wheels</button></div>
+  <div class="bar"><div class="tabs">${[['house','In house'],['ready','Ready'],['done','Picked up'],['all','All']].map(([k,l])=>`<button class="${filt===k?'on':''}" data-a="filt" data-id="${k}">${l}</button>`).join('')}</div>
+  <span class="note">${plural(list.length,'batch','batches')} · ${list.reduce((a,b)=>a+num(b.wheels),0)} wheels · ${money2(list.reduce((a,b)=>a+num(b.value),0))}</span></div>
+  <div class="panel">${list.length?batchRows(list):`<div class="empty"><b>No batches here</b>${S.batches.length?'Try another filter.':'Use “Check in wheels” when a customer drops some off.'}</div>`}</div>`}
+
+function customers(){
+  const list=S.customers.map(c=>({c,s:custStats(c.id)})).sort((a,b)=>b.s.ltv-a.s.ltv);
+  let detail='';const c=openCust&&byId('customers',openCust);
+  if(c){const s=custStats(c.id);detail=`<div class="panel" style="margin-top:16px"><div class="bar"><div><h3 style="margin:0">${esc(c.name)}</h3><div class="sub">${[c.phone,c.email,c.address].filter(Boolean).map(esc).join(' · ')||'No contact details'}</div></div>
+    <div class="seg"><button class="sm" data-a="editCust" data-id="${esc(c.id)}">Edit customer</button><button class="sm pri" data-a="newBatch" data-id="${esc(c.id)}">New batch</button><button class="sm link" data-a="closeCust">Close</button></div></div>
+    ${c.notes?`<p class="note">${esc(c.notes)}</p>`:''}
+    <div class="figs"><div class="fig"><div class="l">Lifetime value</div><b>${money2(s.ltv)}</b></div><div class="fig"><div class="l">Batches</div><b>${s.bs.length}</b></div><div class="fig"><div class="l">Wheels total</div><b>${s.wheels}</b></div><div class="fig"><div class="l">Average job</div><b>${money2(s.bs.length?s.ltv/s.bs.length:0)}</b></div></div>
+    ${s.bs.length?batchRows(s.bs.sort((a,b)=>(b.received||'').localeCompare(a.received||'')),false):'<p class="note">No batches yet.</p>'}</div>`}
+  return`<div class="bar"><h2>Customers</h2><button class="pri" data-a="newCust">Add customer</button></div>
+  ${list.length?`<div class="panel"><div class="scroll"><table class="stack"><thead><tr><th>Customer</th><th class="n">Lifetime value</th><th class="n">Batches</th><th class="n">Wheels</th><th class="n">In house</th><th class="n">Last drop-off</th></tr></thead><tbody>
+  ${list.map(({c,s})=>`<tr class="click" data-a="openCust" data-id="${esc(c.id)}"><td data-l="Customer"><span>${esc(c.name)}<div class="sub">${esc(c.phone||c.email||'')}</div></span></td><td class="n" data-l="Lifetime value">${money2(s.ltv)}</td><td class="n" data-l="Batches">${s.bs.length}</td><td class="n" data-l="Wheels">${s.wheels}</td><td class="n" data-l="In house">${s.house?money2(s.house):'—'}</td><td class="n" data-l="Last drop-off">${fmtD(s.last)}</td></tr>`).join('')}
+  </tbody></table></div><p class="note" style="margin:12px 0 0">Lifetime value is the total job value of every batch. All customers: ${money2(list.reduce((a,x)=>a+x.s.ltv,0))}.</p></div>`:`<div class="empty"><b>No customers yet</b>Add one here, or create them while checking in wheels.</div>`}${detail}`}
+
+function inventory(){
+  const used=id=>S.models.filter(m=>(m.items||[]).some(i=>i.partId===id)).map(m=>esc(m.name)).join(', ');
+  const parts=[...S.parts].sort((a,b)=>String(a.name).localeCompare(b.name));
+  return`<div class="bar"><h2>Wheel stands</h2><button class="pri" data-a="newModel">Add stand model</button></div>
+  ${S.models.length?S.models.map(m=>{const b=buildable(m);return`<div class="panel model"><div class="mhead"><div><h3 style="margin:0 0 2px">${esc(m.name)}</h3>
+   <div class="sub">${b.rows.length?`Parts cost ${money2(b.cost)} per stand${num(m.price)?` · Sale price ${money2(num(m.price))} · Margin ${money2(num(m.price)-b.cost)}`:''}`:'No parts list yet'}</div></div>
+   <div class="seg"><span class="can">${b.n}<small>can be built${b.limit?' · limited by '+esc(b.limit.name):''}</small></span><button class="sm" data-a="editModel" data-id="${esc(m.id)}">Edit parts list</button><button class="sm pri" data-a="build" data-id="${esc(m.id)}" ${b.n?'':'disabled'}>Record build</button></div></div>
+   ${b.rows.length?`<div class="scroll"><table class="stack"><thead><tr><th>Part</th><th class="n">Per stand</th><th class="n">On hand</th><th class="n">Enough for</th><th class="n">Needed for one more</th></tr></thead><tbody>${b.rows.map(r=>`<tr><td data-l="Part">${esc(r.p?.name||'Missing part')}</td><td class="n" data-l="Per stand">${num(r.i.qty)}</td><td class="n" data-l="On hand">${r.have}</td><td class="n ${r.can===b.n?'neg':''}" data-l="Enough for">${r.can}</td><td class="n" data-l="Needed for one more">${Math.max(0,(b.n+1)*num(r.i.qty)-r.have)||'—'}</td></tr>`).join('')}</tbody></table></div>`:''}
+   </div>`}).join(''):`<div class="empty"><b>No stand models yet</b>Add a model, then list the parts it takes to build one. The app works out how many you can build.</div>`}
+  <div class="bar" style="margin-top:32px"><h2>Parts in stock</h2><button class="pri" data-a="newPart">Add part</button></div>
+  ${parts.length?`<div class="panel"><div class="scroll"><table class="stack"><thead><tr><th>Part</th><th class="n">On hand</th><th class="n">Unit cost</th><th class="n">Stock value</th><th>Used in</th><th></th></tr></thead><tbody>
+  ${parts.map(p=>{const lowp=num(p.reorder)>0&&num(p.qty)<=num(p.reorder);return`<tr><td data-l="Part"><span>${esc(p.name)}<div class="sub">${esc([p.sku,p.supplier].filter(Boolean).join(' · '))}</div></span></td>
+   <td class="n" data-l="On hand"><span class="qty"><button class="sm" data-a="qty" data-id="${esc(p.id)}" data-d="-1" aria-label="Remove one">−</button><b class="${lowp?'neg':''}">${num(p.qty)}</b><button class="sm" data-a="qty" data-id="${esc(p.id)}" data-d="1" aria-label="Add one">+</button></span></td>
+   <td class="n" data-l="Unit cost">${num(p.cost)?money2(num(p.cost)):'—'}</td><td class="n" data-l="Stock value">${money2(num(p.qty)*num(p.cost))}</td><td data-l="Used in"><span class="sub">${used(p.id)||'—'}</span></td><td class="a"><button class="sm link" data-a="editPart" data-id="${esc(p.id)}">Edit</button></td></tr>`}).join('')}
+  </tbody></table></div><p class="note" style="margin:12px 0 0">Total stock value ${money2(S.parts.reduce((a,p)=>a+num(p.qty)*num(p.cost),0))}. Counts in red are at or below their reorder point.</p></div>`:`<div class="empty"><b>No parts yet</b>Add each part you stock for stands, with how many you have.</div>`}
+  ${S.builds.length?`<div class="panel" style="margin-top:16px"><h3>Build log</h3><div class="scroll"><table class="stack"><tbody>${[...S.builds].sort((a,b)=>(b.date||'').localeCompare(a.date||'')).slice(0,30).map(x=>`<tr><td data-l="Date">${fmtD(x.date)}</td><td data-l="Model">${esc(x.modelName)}</td><td class="n" data-l="Built">${plural(num(x.count),'stand')}</td><td data-l="Note">${esc(x.note||'')}</td></tr>`).join('')}</tbody></table></div></div>`:''}`}
+
+function employees(){
+  const emps=[...S.employees].sort((a,b)=>String(a.name).localeCompare(b.name)),st=new Map(emps.map(e=>[e.id,empStats(e)]));
+  let detail='';const e=openEmp&&byId('employees',openEmp);
+  if(e){const s=st.get(e.id);const rows=[...s.t.map(x=>({d:x.date,k:'h',x})),...s.p.map(x=>({d:x.date,k:'p',x}))].sort((a,b)=>(b.d||'').localeCompare(a.d||'')||(b.x.updated||0)-(a.x.updated||0));
+    detail=`<div class="panel" style="margin-top:16px"><div class="bar"><h3 style="margin:0">${esc(e.name)}: hours and payments</h3><button class="sm link" data-a="closeEmp">Close</button></div>
+    ${rows.length?`<div class="scroll"><table class="stack"><thead><tr><th>Date</th><th>Entry</th><th class="n">Hours</th><th class="n">Earned</th><th class="n">Paid</th><th></th></tr></thead><tbody>${rows.map(r=>r.k==='h'
+      ?`<tr><td data-l="Date">${fmtD(r.d)}</td><td data-l="Entry"><span>Hours at ${money2(r.x.rate)}/hr${r.x.byEmp?' · logged by employee':''}${r.x.note?'<div class="sub">'+esc(r.x.note)+'</div>':''}</span></td><td class="n" data-l="Hours">${hrs(r.x.hours)}</td><td class="n" data-l="Earned">${money2(num(r.x.hours)*r.x.rate)}</td><td class="n" data-l="Paid"></td><td class="a"><button class="sm link warn" data-a="delRow" data-c="${esc(r.x.src)}" data-id="${esc(r.x.id)}">Delete</button></td></tr>`
+      :`<tr><td data-l="Date">${fmtD(r.d)}</td><td data-l="Entry"><span>Payment${r.x.method?' · '+esc(r.x.method):''}${r.x.note?'<div class="sub">'+esc(r.x.note)+'</div>':''}</span></td><td class="n" data-l="Hours"></td><td class="n" data-l="Earned"></td><td class="n pos" data-l="Paid">${money2(num(r.x.amount))}</td><td class="a"><button class="sm link warn" data-a="delRow" data-c="payments" data-id="${esc(r.x.id)}">Delete</button></td></tr>`).join('')}</tbody></table></div>`:'<p class="note">No hours or payments yet.</p>'}</div>`}
+  const reqs=S.requests.length?`<div class="panel" style="margin-bottom:16px"><h3>Access requests</h3><p class="note" style="margin:-4px 0 6px">These people opened the app and asked to log hours. Approve to let them see and log only their own hours.</p>
+    ${S.requests.map(r=>`<div class="req"><div class="grid2"><div><div>${esc(r.name||'Unnamed')}</div><div class="sub">Requested ${fmtD(r.date)}</div></div>
+     <label>Match to employee<select id="rq-${esc(r.id)}"><option value="">Add as a new employee</option>${emps.filter(x=>!x.uid).map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select></label></div>
+     <div class="seg"><button class="sm pri" data-a="approve" data-id="${esc(r.id)}">Approve</button><button class="sm warn" data-a="decline" data-id="${esc(r.id)}">Decline</button></div></div>`).join('')}</div>`:'';
+  return`<div class="bar"><h2>Employees</h2><button class="pri" data-a="newEmp">Add employee</button></div>${reqs}
+  ${emps.length?`<div class="panel"><div class="scroll"><table class="stack"><thead><tr><th>Employee</th><th class="n">Rate</th><th class="n">Hours this week</th><th class="n">Lifetime earnings</th><th class="n">Total paid</th><th class="n">Balance owed</th><th></th></tr></thead><tbody>
+  ${emps.map(e=>{const s=st.get(e.id);return`<tr><td data-l="Employee"><span>${esc(e.name)}<div class="sub">${e.uid?(e.access===false?'App access removed':'Logs own hours in the app'):'No app access'}</div></span></td>
+   <td class="n" data-l="Rate">${money2(rateOn(e))}/hr</td><td class="n" data-l="Hours this week">${hrs(s.week)}</td><td class="n" data-l="Lifetime earnings">${money2(s.earned)}</td><td class="n" data-l="Total paid">${money2(s.paid)}</td>
+   <td class="n" data-l="Balance owed"><b class="${s.owed>0.004?'neg':''}" style="font-weight:600">${money2(s.owed)}</b></td>
+   <td class="a"><button class="sm" data-a="logHours" data-id="${esc(e.id)}">Log hours</button> <button class="sm" data-a="pay" data-id="${esc(e.id)}">Pay</button> <button class="sm link" data-a="openEmp" data-id="${esc(e.id)}">History</button> <button class="sm link" data-a="editEmp" data-id="${esc(e.id)}">Edit</button></td></tr>`}).join('')}
+  </tbody></table></div><p class="note" style="margin:12px 0 0">Total owed: ${money2(emps.reduce((a,e)=>a+st.get(e.id).owed,0))}. Balance = hours × the rate in effect on each day, minus payments.</p></div>`
+  :`<div class="empty"><b>No employees yet</b>Add each person with their hourly rate, or approve them when they request access from the app.</div>`}${detail}
+  ${dl?`<p style="margin-top:28px"><button class="sm" data-a="backup">Download a backup of all data</button></p>`:''}`}
+
+/* ---------- employee (staff) view ---------- */
+function staffView(){
+  if(!ready)return'<p class="note">Loading…</p>';
+  if(!me.staff){
+    if(me.req)return`<div class="panel" style="max-width:520px"><h3>Request sent</h3><p class="note">Your request to log hours as <b style="color:var(--ink)">${esc(me.req.name)}</b> is waiting for approval. This page will update when it's approved.</p></div>`;
+    return`<div class="panel" style="max-width:520px"><h3>Request access</h3><p class="note" style="margin-top:-4px">Enter your name so the owner can match you to your employee record.</p>
+      <form id="reqForm" style="display:grid;gap:12px"><label>Your name<input id="rqName" autocomplete="name"></label><div><button class="pri" type="submit">Send request</button></div></form></div>`}
+  const list=[...me.hours].sort((a,b)=>(b.date||'').localeCompare(a.date||'')||(b.updated||0)-(a.updated||0)),wk=weekStart();
+  const week=list.filter(x=>x.date>=wk).reduce((a,x)=>a+num(x.hours),0),month=list.filter(x=>x.date>=today().slice(0,8)+'01').reduce((a,x)=>a+num(x.hours),0);
+  return`<div class="bar"><h2>${esc(me.staff.name)}</h2></div>
+  <div class="figs"><div class="fig"><div class="l">Hours this week</div><b>${hrs(week)}</b></div><div class="fig"><div class="l">Hours this month</div><b>${hrs(month)}</b></div><div class="fig"><div class="l">Entries logged</div><b>${list.length}</b></div></div>
+  <div class="panel"><h3>Log hours</h3><form id="myHours" style="display:grid;gap:12px"><div class="grid2">
+   <label>Date<input id="mhDate" type="date" value="${today()}"></label><label>Hours<input id="mhHours" type="number" inputmode="decimal" step="any" min="0" placeholder="e.g. 8.5"></label>
+   <label>Hourly rate<input type="text" value="${money2(num(me.staff.rate))}" disabled title="Set by the owner"></label></div>
+   <label>Note (optional)<input id="mhNote" placeholder="What you worked on"></label><div><button class="pri" type="submit">Log hours</button></div></form>
+   <p class="note" style="margin:10px 0 0">Your hourly rate is set by the owner and can't be changed here.</p></div>
+  <div class="panel" style="margin-top:16px"><h3>My hours</h3>${list.length?`<div class="scroll"><table class="stack"><thead><tr><th>Date</th><th class="n">Hours</th><th>Note</th><th></th></tr></thead><tbody>
+   ${list.map(x=>`<tr><td data-l="Date">${fmtD(x.date)}</td><td class="n" data-l="Hours">${hrs(x.hours)}</td><td data-l="Note">${esc(x.note||'')}</td><td class="a">${x.date>=addDays(today(),-7)?`<button class="sm link warn" data-a="delRow" data-c="hours" data-id="${esc(x.id)}">Delete</button>`:''}</td></tr>`).join('')}
+   </tbody></table></div>`:'<p class="note">No hours logged yet.</p>'}</div>`}
+
+/* ---------- forms ---------- */
+function sheet(title,body,submit,delBtn){$('#sheet').innerHTML=`<h2>${title}</h2><form id="f">${body}<div class="foot"><div>${delBtn||''}</div><div class="seg"><button type="button" data-a="close">Cancel</button><button class="pri" type="submit">Save</button></div></div></form>`;
+  onSubmit=submit;$('#scrim').hidden=false;setTimeout(()=>$('#f input:not([type=checkbox]):not([disabled]),#f select')?.focus(),30)}
+function closeSheet(){$('#scrim').hidden=true;onSubmit=null}
+const val=id=>$('#'+id)?.value.trim()??'';
+const inp=(id,l,v,t='text',x='')=>`<label>${l}<input id="${id}" type="${t}" value="${esc(v??'')}" ${t==='number'?'inputmode="decimal" step="any"':''} ${x}></label>`;
+const delB=(c,id)=>id?`<button type="button" class="warn" data-a="del" data-c="${c}" data-id="${esc(id)}">Delete</button>`:'';
+
+function batchForm(id,custId){const b=id?byId('batches',id):{received:today(),due:addDays(today(),7),status:'received',wheels:4,customerId:custId,work:[]};
+  const custs=[...S.customers].sort((a,c)=>String(a.name).localeCompare(c.name)),extra=(b.work||[]).filter(w=>!WORK.includes(w)).join(', ');
+  sheet(id?'Edit batch':'Check in wheels',`
+  <label>Customer<select id="bCust"><option value="">New customer…</option>${custs.map(c=>`<option value="${esc(c.id)}" ${c.id===b.customerId?'selected':''}>${esc(c.name)}</option>`).join('')}</select></label>
+  <div class="grid2" id="newC" ${b.customerId?'hidden':''}>${inp('ncName','New customer name','')}${inp('ncPhone','Phone','','tel')}</div>
+  <div class="grid2">${inp('bWheels','Number of wheels',b.wheels,'number','min="0"')}${inp('bValue','Job value ($)',b.value,'number','min="0"')}</div>
+  ${inp('bDesc','Wheel description',b.desc,'text','placeholder="Size, make, condition"')}
+  <div class="grid2">${inp('bIn','Date in',b.received,'date')}${inp('bDue','Due out',b.due,'date')}</div>
+  <div><label>Work to be done</label><div class="checks">${WORK.map(w=>`<label><input type="checkbox" name="work" value="${esc(w)}" ${(b.work||[]).includes(w)?'checked':''}>${esc(w)}</label>`).join('')}</div></div>
+  ${inp('bOther','Other work (separate with commas)',extra)}
+  <div class="grid2"><label>Status<select id="bStatus">${Object.entries(STAT).map(([k,l])=>`<option value="${k}" ${b.status===k?'selected':''}>${l}</option>`).join('')}</select></label>
+  <label>Payment<select id="bPaid"><option value="">Not paid</option><option value="1" ${b.paid?'selected':''}>Paid</option></select></label></div>
+  <label>Notes<textarea id="bNotes" rows="2">${esc(b.notes||'')}</textarea></label>`,
+  async()=>{let cid=val('bCust');if(!cid){const n=val('ncName');if(!n){$('#ncName').focus();return false}cid=await save('customers',{name:n,phone:val('ncPhone')});if(!cid)return false}
+    const work=[...document.querySelectorAll('[name=work]:checked')].map(x=>x.value).concat(val('bOther').split(',').map(s=>s.trim()).filter(Boolean)),st=val('bStatus');
+    return await save('batches',{id,customerId:cid,wheels:num(val('bWheels')),value:num(val('bValue')),desc:val('bDesc'),received:val('bIn'),due:val('bDue'),work,status:st,paid:!!val('bPaid'),notes:val('bNotes'),pickedUp:st==='picked'?(b.pickedUp||today()):''})?true:false},delB('batches',id));
+  $('#bCust').onchange=e=>$('#newC').hidden=!!e.target.value}
+
+function custForm(id){const c=id?byId('customers',id):{};
+  sheet(id?'Edit customer':'Add customer',`${inp('cName','Name or business',c.name)}<div class="grid2">${inp('cPhone','Phone',c.phone,'tel')}${inp('cEmail','Email',c.email,'email')}</div>${inp('cAddr','Address',c.address)}<label>Notes<textarea id="cNotes" rows="2">${esc(c.notes||'')}</textarea></label>`,
+  async()=>{if(!val('cName')){$('#cName').focus();return false}const nid=await save('customers',{id,name:val('cName'),phone:val('cPhone'),email:val('cEmail'),address:val('cAddr'),notes:val('cNotes')});if(!nid)return false;openCust=nid},
+  id&&!S.batches.some(b=>b.customerId===id)?delB('customers',id):'')}
+
+function partForm(id){const p=id?byId('parts',id):{qty:0};
+  sheet(id?'Edit part':'Add part',`${inp('pName','Part name',p.name)}<div class="grid2">${inp('pQty','On hand',p.qty,'number')}${inp('pCost','Unit cost ($)',p.cost,'number')}${inp('pRe','Reorder at',p.reorder,'number')}</div><div class="grid2">${inp('pSku','Part number',p.sku)}${inp('pSup','Supplier',p.supplier)}</div>`,
+  async()=>{if(!val('pName')){$('#pName').focus();return false}return!!await save('parts',{id,name:val('pName'),qty:num(val('pQty')),cost:num(val('pCost')),reorder:num(val('pRe')),sku:val('pSku'),supplier:val('pSup')})},
+  id&&!S.models.some(m=>(m.items||[]).some(i=>i.partId===id))?delB('parts',id):'')}
+
+function modelForm(id){const m=id?byId('models',id):{items:[]},parts=[...S.parts].sort((a,b)=>String(a.name).localeCompare(b.name));
+  const q=pid=>num((m.items||[]).find(i=>i.partId===pid)?.qty)||'';
+  sheet(id?'Edit stand model':'Add stand model',`<div class="grid2">${inp('mName','Model name',m.name)}${inp('mPrice','Sale price ($)',m.price,'number')}</div>
+  <div><label>Parts needed to build one stand</label>${parts.length?`<div class="scroll"><table><tbody>${parts.map(p=>`<tr><td>${esc(p.name)}<div class="sub">${num(p.qty)} on hand</div></td><td style="width:7.5em"><input type="number" inputmode="decimal" step="any" min="0" data-part="${esc(p.id)}" value="${q(p.id)}" placeholder="0" aria-label="Quantity of ${esc(p.name)}"></td></tr>`).join('')}</tbody></table></div><p class="note">Leave blank for parts this model doesn't use.</p>`:'<p class="note">Add parts on the Inventory page first, then set quantities here.</p>'}</div>`,
+  async()=>{if(!val('mName')){$('#mName').focus();return false}const items=[...document.querySelectorAll('[data-part]')].map(x=>({partId:x.dataset.part,qty:num(x.value)})).filter(i=>i.qty>0);
+    return!!await save('models',{id,name:val('mName'),price:num(val('mPrice')),items})},delB('models',id))}
+
+function buildForm(id){const m=byId('models',id),b=buildable(m);
+  sheet('Record build: '+esc(m.name),`<div class="grid2">${inp('kCount','Stands built',1,'number',`min="1" max="${b.n}"`)}${inp('kDate','Date',today(),'date')}</div>${inp('kNote','Note (optional)','')}<p class="note" style="margin:0">Parts are taken out of stock. Current stock covers ${plural(b.n,'stand')}.</p>`,
+  async()=>{const n=Math.floor(num(val('kCount')));if(n<1||n>b.n){$('#kCount').focus();return false}
+    for(const r of b.rows)await save('parts',{...r.p,qty:num(r.p.qty)-n*num(r.i.qty)});
+    await save('builds',{modelId:id,modelName:m.name,count:n,date:val('kDate'),note:val('kNote')})})}
+
+async function syncStaff(e){if(e.uid&&e.access!==false){const{error}=await sb.from('staff').upsert({user_id:e.uid,name:e.name,rate:rateOn(e),employee_id:e.id,updated_at:new Date().toISOString()});if(error)fail(error);else refresh()}}
+function empForm(id){const e=id?byId('employees',id):{};
+  sheet(id?'Edit employee':'Add employee',`<div class="grid2">${inp('eName','Name',e.name)}${inp('ePhone','Phone',e.phone,'tel')}</div>
+  <div class="grid2">${inp('eRate','Hourly rate ($)',id?rateOn(e):'','number')}${inp('eFrom','Rate effective from',today(),'date')}</div>
+  <p class="note" style="margin:0">A new rate applies to hours from its effective date on; earlier hours keep the old rate.</p>
+  ${e.uid?`<label>App access<select id="eAccess"><option value="1">Can log own hours</option><option value="" ${e.access===false?'selected':''}>Access removed</option></select></label>`:''}`,
+  async()=>{if(!val('eName')){$('#eName').focus();return false}const rate=num(val('eRate'));let rates=e.rates&&e.rates.length?[...e.rates]:(id?[{from:'',rate:num(e.rate)}]:[]);
+    if(!id)rates=[{from:'',rate}];else if(rate!==rateOn(e)){const f=val('eFrom')||today();rates=rates.filter(r=>r.from!==f).concat({from:f,rate})}
+    const access=e.uid?!!val('eAccess'):undefined;const rec={...e,id,name:val('eName'),phone:val('ePhone'),rate,rates};if(e.uid)rec.access=access;
+    const nid=await save('employees',rec);if(!nid)return false;rec.id=nid;
+    if(e.uid){if(access)await syncStaff(rec);else await del('staff',e.uid)}},
+  id&&!S.time.some(t=>t.employeeId===id)&&!S.payments.some(p=>p.employeeId===id)&&!e.uid?delB('employees',id):'')}
+
+function hoursForm(id){const e=byId('employees',id);
+  sheet('Log hours: '+esc(e.name),`<div class="grid2">${inp('hDate','Date',today(),'date')}${inp('hHours','Hours','','number','min="0" placeholder="e.g. 8.5"')}</div>${inp('hNote','Note (optional)','')}<p class="note" id="hSum" style="margin:0">Paid at ${money2(rateOn(e))}/hr.</p>`,
+  async()=>{const h=num(val('hHours'));if(h<=0){$('#hHours').focus();return false}return!!await save('time',{employeeId:id,date:val('hDate'),hours:h,rate:rateOn(e,val('hDate')),note:val('hNote')})});
+  const upd=()=>$('#hSum').textContent=`Paid at ${money2(rateOn(e,val('hDate')))}/hr`+(num(val('hHours'))?` · adds ${money2(num(val('hHours'))*rateOn(e,val('hDate')))} to the balance.`:'.');$('#hHours').oninput=upd;$('#hDate').oninput=upd}
+
+function payForm(id){const e=byId('employees',id),s=empStats(e);
+  sheet('Record payment: '+esc(e.name),`<div class="grid2">${inp('yAmt','Amount ($)',s.owed>0?s.owed.toFixed(2):'','number')}${inp('yDate','Date',today(),'date')}</div><div class="grid2"><label>Method<select id="yMeth">${['Cash','Check','Direct deposit','Venmo / Zelle','Other'].map(x=>`<option>${x}</option>`).join('')}</select></label>${inp('yNote','Note or check number','')}</div><p class="note" style="margin:0">Current balance owed: ${money2(s.owed)}.</p>`,
+  async()=>{const a=num(val('yAmt'));if(a<=0){$('#yAmt').focus();return false}return!!await save('payments',{employeeId:id,amount:a,date:val('yDate'),method:val('yMeth'),note:val('yNote')})})}
+
+async function approve(rid){const r=byId('requests',rid),pick=val('rq-'+rid);let e;
+  if(pick){e={...byId('employees',pick),uid:rid,access:true};await save('employees',e)}
+  else{e={name:r.name||'New employee',rate:0,rates:[{from:'',rate:0}],uid:rid,access:true};e.id=await save('employees',e);if(!e.id)return}
+  await syncStaff(e);await del('requests',rid);if(!pick){openEmp=null;empForm(e.id)}}
+
+/* ---------- events ---------- */
+document.addEventListener('submit',async ev=>{ev.preventDefault();const f=ev.target;
+  if(f.id==='reqForm'){const n=val('rqName');if(!n){$('#rqName').focus();return}const{error}=await sb.from('requests').insert({user_id:uid,name:n,email:session?.user?.email||null});if(error)fail(error);else load();return}
+  if(f.id==='myHours'){const h=num(val('mhHours'));if(h<=0||h>24){$('#mhHours').focus();return}const b=f.querySelector('[type=submit]');b.disabled=true;
+    const{error}=await sb.from('hours').insert({user_id:uid,date:val('mhDate')||today(),hours:h,note:val('mhNote')});b.disabled=false;if(error){fail(error);return}f.reset();$('#mhDate').value=today();load();return}
+  if(!onSubmit)return;const btn=f.querySelector('[type=submit]');btn.disabled=true;const r=await onSubmit();btn.disabled=false;if(r!==false)closeSheet()});
+$('#scrim').addEventListener('click',e=>{if(e.target.id==='scrim')closeSheet()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#scrim').hidden)closeSheet()});
+document.addEventListener('click',async ev=>{const t=ev.target.closest('[data-a]');if(!t)return;const a=t.dataset.a,id=t.dataset.id;
+  if(a!=='del'&&a!=='delRow'&&a!=='decline')armed=null;
+  switch(a){
+  case'signout':await sb.auth.signOut();break;
+  case'close':closeSheet();break;
+  case'newBatch':batchForm(null,id);break;case'editBatch':batchForm(id);break;
+  case'advance':{const b=byId('batches',id),n=NEXT[b.status];await save('batches',{...b,status:n,pickedUp:n==='picked'?today():b.pickedUp||''});break}
+  case'filt':filt=id;render();break;
+  case'newCust':custForm();break;case'editCust':custForm(id);break;case'openCust':openCust=id;render();break;case'closeCust':openCust=null;render();break;
+  case'newPart':partForm();break;case'editPart':partForm(id);break;
+  case'qty':{const p=byId('parts',id);await save('parts',{...p,qty:Math.max(0,num(p.qty)+num(t.dataset.d))});break}
+  case'newModel':modelForm();break;case'editModel':modelForm(id);break;case'build':buildForm(id);break;
+  case'newEmp':empForm();break;case'editEmp':empForm(id);break;case'logHours':hoursForm(id);break;case'pay':payForm(id);break;
+  case'openEmp':openEmp=id;render();break;case'closeEmp':openEmp=null;render();break;
+  case'approve':t.disabled=true;await approve(id);break;
+  case'del':case'delRow':case'decline':{const key=a+(t.dataset.c||'')+'/'+id;if(armed!==key){armed=key;const old=t.textContent;t.textContent='Confirm';setTimeout(()=>{if(armed===key){armed=null;if(t.isConnected)t.textContent=old}},3500);break}
+    armed=null;await del(a==='decline'?'requests':t.dataset.c,id);if(a==='del')closeSheet();if(id===openCust)openCust=null;break}
+  case'backup':{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(S,null,1)],{type:'application/json'}));a.download='amf-backup-'+today()+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000);break}
+  }});
+addEventListener('hashchange',render);
+boot();
+}
+</script>
+</body>
+</html>
