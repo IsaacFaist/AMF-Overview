@@ -4,7 +4,8 @@
 //
 // Deploy: Supabase dashboard > Edge Functions > Deploy a new function > Via editor,
 // name it "assistant", paste this file. Add the secret ANTHROPIC_API_KEY under
-// Edge Functions > Secrets (optional: ASSISTANT_MODEL to pick a model). Turn "Verify JWT" off for this function: it checks the
+// Edge Functions > Secrets (optional: ASSISTANT_MODEL to pick a model; ANTHROPIC_WORKSPACE_ID
+// if your key is not scoped to a workspace). Turn "Verify JWT" off for this function: it checks the
 // caller itself (signed in AND the owner) below.
 import Anthropic from "npm:@anthropic-ai/sdk";
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -108,7 +109,9 @@ Deno.serve(async (req) => {
 
   const key = Deno.env.get("ANTHROPIC_API_KEY");
   if (!key) return reply({ error: "The assistant isn't set up yet: add the ANTHROPIC_API_KEY secret in Supabase." }, 500);
-  const client = new Anthropic({ apiKey: key });
+  // Organization-wide keys need to name a workspace (secret ANTHROPIC_WORKSPACE_ID, "wrkspc_...").
+  const ws = Deno.env.get("ANTHROPIC_WORKSPACE_ID")?.trim();
+  const client = new Anthropic({ apiKey: key, ...(ws ? { defaultHeaders: { "anthropic-workspace-id": ws } } : {}) });
 
   try {
     const msg = await client.messages.create({

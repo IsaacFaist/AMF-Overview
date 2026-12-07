@@ -58,6 +58,8 @@ Supabase Edge Function that calls Claude; the API key stays in Supabase.
    there. It uses Claude Haiku 5.5, about a tenth of a cent per summary.
    To use a different model, add a secret `ASSISTANT_MODEL` (for example
    `claude-sonnet-5-5`).
+   If the key isn't scoped to a workspace, also add `ANTHROPIC_WORKSPACE_ID`
+   (the `wrkspc_...` ID from console.anthropic.com > Settings > Workspaces).
 2. Supabase dashboard > **Edge Functions > Secrets**: add
    `ANTHROPIC_API_KEY` with that key.
 3. **Edge Functions > Deploy a new function > Via editor**: name it
