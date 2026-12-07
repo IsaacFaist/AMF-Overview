@@ -664,9 +664,9 @@ function aiContext(){const st=setting();return{today:today(),weekday:new Date().
 const okDate=d=>/^\d{4}-\d{2}-\d{2}$/.test(d||'')?d:'';
 // Turn one proposed action into a description and a function that applies it, reading fresh data at apply time.
 function plan(a){const P=id=>byId('parts',id),d=okDate(a.date)||today(),on=d===today()?'':' on '+fmtD(d);
-  const lineOf=l=>{if(l.part_id){const p=P(l.part_id);return p?{p,q:num(l.qty),txt:qtyTxt(p,num(l.qty))+' '+p.name,cost:l.unit_cost}:{err:'unknown part'}}
-    if(l.new_part_name){const ex=S.parts.find(p=>String(p.name).toLowerCase()===String(l.new_part_name).trim().toLowerCase());if(ex)return{p:ex,q:num(l.qty),txt:qtyTxt(ex,num(l.qty))+' '+ex.name,cost:l.unit_cost}
-      return{nm:String(l.new_part_name).trim(),unit:l.new_part_unit||'',q:num(l.qty),txt:fmtN(l.qty)+(l.new_part_unit&&!/^each$/i.test(l.new_part_unit)?' '+l.new_part_unit:'')+' '+String(l.new_part_name).trim()+' (new part)',cost:l.unit_cost}}return{err:'no part named'}};
+  const lineOf=l=>{if(l.part_id){const p=P(l.part_id);return p?{p,q:num(l.qty),txt:qtyTxt(p,num(l.qty))+' '+p.name,cost:num(l.unit_cost)>0?num(l.unit_cost):null}:{err:'unknown part'}}
+    if(l.new_part_name){const ex=S.parts.find(p=>String(p.name).toLowerCase()===String(l.new_part_name).trim().toLowerCase());if(ex)return{p:ex,q:num(l.qty),txt:qtyTxt(ex,num(l.qty))+' '+ex.name,cost:num(l.unit_cost)>0?num(l.unit_cost):null}
+      return{nm:String(l.new_part_name).trim(),unit:l.new_part_unit||'',q:num(l.qty),txt:fmtN(l.qty)+(l.new_part_unit&&!/^each$/i.test(l.new_part_unit)?' '+l.new_part_unit:'')+' '+String(l.new_part_name).trim()+' (new part)',cost:num(l.unit_cost)>0?num(l.unit_cost):null}}return{err:'no part named'}};
   const lines=ls=>{const r=(ls||[]).map(lineOf);const bad=r.find(x=>x.err)?.err||(!r.length?'no items':r.some(x=>!(x.q>0))?'a quantity is missing':'');return{r,bad}};
   const pid=async x=>x.p?x.p.id:(S.parts.find(p=>String(p.name).toLowerCase()===x.nm.toLowerCase())?.id||await ops.newPart(x.nm,x.unit,x.cost));
   const fail=(t,e)=>({txt:t,err:e});
@@ -680,7 +680,7 @@ function plan(a){const P=id=>byId('parts',id),d=okDate(a.date)||today(),on=d===t
   case'set_stock':{const p=P(a.part_id);if(!p)return fail('Correct a stock count','unknown part');
     return{txt:`Set ${p.name} at shop to ${qtyTxt(p,a.shop_qty)} (now ${qtyTxt(p,shopOf(p))})`,run:()=>save('parts',withShop(byId('parts',p.id),num(a.shop_qty)))}}
   case'send_to_alex':{const u=Math.floor(num(a.units));const rec=(setting().recipe||[]).filter(x=>num(x.qty)>0);
-    const mats=a.materials?a.materials.map(m=>({partId:m.part_id,qty:num(m.qty)})):rec.map(x=>({partId:x.partId,qty:num(x.qty)*u}));
+    const mats=a.materials&&a.materials.length?a.materials.map(m=>({partId:m.part_id,qty:num(m.qty)})):rec.map(x=>({partId:x.partId,qty:num(x.qty)*u}));
     const t=`Send to Alex: ${plural(u,'unit')} · ${mats.map(m=>qtyTxt(P(m.partId),m.qty)+' '+pname(m.partId)).join(', ')||'no material'}${okDate(a.due)?' · back '+fmtD(a.due):''}${on}`;
     if(u<1)return fail(t,'units missing');if(mats.some(m=>!P(m.partId)))return fail(t,'unknown part');if(!mats.length)return fail(t,'set up one unit first');
     const sh=short(mats);return{txt:t+(sh.length?' ('+sh.join('; ')+')':''),run:()=>ops.sendJob({units:u,sent:d,due:okDate(a.due),materials:mats,note:'Added with assistant'})}}
@@ -702,7 +702,7 @@ function plan(a){const P=id=>byId('parts',id),d=okDate(a.date)||today(),on=d===t
     return{txt:t,run:async()=>{let cid=c?.id||S.customers.find(x=>String(x.name).toLowerCase()===nm.toLowerCase())?.id;if(!cid)cid=await save('customers',{name:nm});if(!cid)return;
       return save('batches',{customerId:cid,wheels:num(a.wheels),value:num(a.value),desc:a.desc||'',received:today(),due:okDate(a.due)||addDays(today(),7),work:a.work||[],status:'received',paid:false,notes:'',pickedUp:''})}}}
   case'update_batch':{const b=byId('batches',a.batch_id);if(!b)return fail('Update a batch','batch not found');
-    return{txt:`${custName(b.customerId)} (${plural(num(b.wheels),'wheel')}): ${STAT[a.status]||'status unchanged'}${a.paid===true?' · paid':''}`,run:()=>{const cur=byId('batches',b.id);return save('batches',{...cur,status:STAT[a.status]?a.status:cur.status,paid:a.paid==null?cur.paid:!!a.paid,pickedUp:a.status==='picked'?(cur.pickedUp||today()):cur.pickedUp||''})}}}
+    return{txt:`${custName(b.customerId)} (${plural(num(b.wheels),'wheel')}): ${STAT[a.status]||'status unchanged'}${a.paid===true||a.paid==='yes'?' · paid':a.paid==='no'?' · not paid':''}`,run:()=>{const cur=byId('batches',b.id);return save('batches',{...cur,status:STAT[a.status]?a.status:cur.status,paid:a.paid==='yes'||a.paid===true?true:a.paid==='no'||a.paid===false?false:cur.paid,pickedUp:a.status==='picked'?(cur.pickedUp||today()):cur.pickedUp||''})}}}
   case'record_build':{const m=byId('models',a.model_id),n=Math.floor(num(a.count));if(!m)return fail('Record a build','unknown stand model');const t=`Record ${plural(n,'stand')} built: ${m.name}${on}`;
     if(n<1)return fail(t,'count missing');if(n>buildable(m).n)return fail(t,`stock covers ${buildable(m).n}`);return{txt:t,run:()=>ops.build(m.id,n,d,'Added with assistant')}}
   }return fail('Unrecognised change','not supported')}

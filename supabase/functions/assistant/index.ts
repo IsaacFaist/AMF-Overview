@@ -19,8 +19,8 @@ const reply = (body: unknown, status = 200) =>
 
 const S = { type: "string" };
 const N = { type: "number" };
-const nS = { type: ["string", "null"] };
-const nN = { type: ["number", "null"] };
+const nS = S; // "" when unknown
+const nN = N; // 0 when unknown
 const obj = (type: string, props: Record<string, unknown>, describe: string) => ({
   type: "object",
   description: describe,
@@ -44,9 +44,9 @@ const ACTIONS = [
   }, "Parts arrived at the shop that were not on an open order (bought locally, picked up)."),
   obj("set_stock", { part_id: S, shop_qty: N, note: nS }, "Correct the count of a part at the shop to an exact number after a recount."),
   obj("send_to_alex", {
-    units: N, date: nS, due: nS, materials: { anyOf: [{ type: "null" }, line({ part_id: S, qty: N })] },
-  }, "Raw material taken to Alex (the fabricator) to make units. 1 unit = 1 frame + 1 upright. materials null means use the standard material per unit."),
-  obj("receive_from_alex", { job_id: nS, units: N, date: nS }, "Finished units (frames + uprights) delivered by Alex. job_id from open_alex_jobs, or null for the oldest open job."),
+    units: N, date: nS, due: nS, materials: line({ part_id: S, qty: N }),
+  }, "Raw material taken to Alex (the fabricator) to make units. 1 unit = 1 frame + 1 upright. Leave materials empty to use the standard material per unit."),
+  obj("receive_from_alex", { job_id: nS, units: N, date: nS }, "Finished units (frames + uprights) delivered by Alex. job_id from open_alex_jobs, or empty for the oldest open job."),
   obj("pay_alex", { amount: N, date: nS, method: nS, note: nS }, "Money paid to Alex."),
   obj("pay_employee", { employee_id: S, amount: N, date: nS, method: nS, note: nS }, "Money paid to an employee."),
   obj("log_hours", {
@@ -55,7 +55,7 @@ const ACTIONS = [
   obj("check_in_batch", {
     customer_id: nS, new_customer_name: nS, wheels: N, value: nN, due: nS, desc: nS, work: { type: "array", items: S },
   }, "A customer dropped off wheels."),
-  obj("update_batch", { batch_id: S, status: { type: "string", enum: ["received", "progress", "ready", "picked"] }, paid: { type: ["boolean", "null"] } },
+  obj("update_batch", { batch_id: S, status: { type: "string", enum: ["received", "progress", "ready", "picked"] }, paid: { type: "string", enum: ["yes", "no", "unchanged"] } },
     "A batch changed status (started, ready for pickup, picked up) or was paid."),
   obj("record_build", { model_id: S, count: N, date: nS }, "Wheel stands assembled from shop stock."),
 ];
@@ -77,7 +77,8 @@ Rules:
 - Match people, parts, customers, orders and jobs to the ids in the context. Match loosely (pins = "Locking pin", Jace = "Jason Smith" only if no closer name). Never invent an id.
 - A part that is clearly new: use new_part_name and new_part_unit. If a match is ambiguous, leave it out and ask in questions.
 - Quantities are in the part's unit (e.g. 14 feet of tube = qty 14 of a part measured in ft).
-- Dates are YYYY-MM-DD. "today", "yesterday", weekday names are relative to the given today. Omit (null) when the summary gives no date: the app uses today.
+- Dates are YYYY-MM-DD. "today", "yesterday", weekday names are relative to the given today. Use "" when the summary gives no date: the app uses today.
+- For anything not known, use "" for text and 0 for numbers. Never guess an id: use "" instead.
 - "ordered" means order_parts. "got / picked up / arrived" for an open order means receive_order; otherwise receive_parts.
 - Alex is the fabricator. He charges per unit (1 frame + 1 upright = 1 unit) and delivers frames and uprights together.
 - Do one action per thing done. Do not repeat an action. Do not add actions the owner did not describe.
@@ -131,7 +132,10 @@ Deno.serve(async (req) => {
   } catch (e) {
     if (e instanceof Anthropic.AuthenticationError) return reply({ error: "The ANTHROPIC_API_KEY secret is not valid." }, 500);
     if (e instanceof Anthropic.RateLimitError) return reply({ error: "The assistant is busy. Try again in a minute." }, 429);
-    if (e instanceof Anthropic.APIError) return reply({ error: `Assistant error (${e.status}). Try again.` }, 502);
+    if (e instanceof Anthropic.APIError) {
+      console.error(e);
+      return reply({ error: `Assistant error (${e.status}): ${e.message}` }, 502);
+    }
     console.error(e);
     return reply({ error: "Assistant error. Try again." }, 500);
   }
