@@ -36,16 +36,14 @@ The database itself enforces this (row-level security in
 `supabase-setup.sql`), so employees can't reach customer, inventory or pay
 data even by calling the database directly.
 
-## Alex & orders
+## Orders
 
-- **One unit** = one frame + one upright. Set what raw material a unit takes,
-  what comes back, and Alex's charge per unit (default $75).
-- **Send material to Alex** creates a job: the material leaves your shop
-  stock. **Receive units** adds the frames and uprights to stock and the
-  charge to what you owe Alex. **Pay Alex** records payments.
 - **Supplier orders**: enter what you order; **Receive** adds it to stock.
-- The Inventory page's "On order", "At Alex's" and "Coming from Alex"
-  columns come from these, so you never edit them by hand.
+- The Inventory page's "On order" column comes from these, so you never edit it by hand.
+- Stand fabrication is done in house. Earlier outside-fabrication records (the
+  `fab` and `alexpay` collections) stay in the database and in backups, but the
+  app no longer shows them. Alex is on the Employees page, carrying the $75
+  that was still owed to him.
 
 ## Assistant (optional)
 

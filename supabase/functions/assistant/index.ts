@@ -27,9 +27,6 @@ const TYPES = {
   receive_order: "an order in open_orders arrived. id = order id; date.",
   receive_parts: "parts arrived that were not on an open order (bought locally). date; items.",
   set_stock: "recount: set a part's shop count. id = part id; qty = new count; note.",
-  send_to_alex: "raw material taken to Alex. qty = units (1 unit = 1 frame + 1 upright); date; due = expected back; items = material sent with part_id and qty, or empty for the standard material per unit.",
-  receive_from_alex: "finished units delivered by Alex. id = job id from open_alex_jobs, or empty for the oldest; qty = units; date.",
-  pay_alex: "money paid to Alex. amount; date; method; note.",
   pay_employee: "money paid to an employee. id = employee id; amount; date; method; note.",
   log_hours: "hours an employee worked. id = employee id; date; start and end as 24h HH:MM if known, else hours; break_minutes; note = what they did.",
   check_in_batch: "a customer dropped off wheels. id = customer id, or name = new customer name; qty = wheels; amount = job value; due; note = wheel description; work.",
@@ -71,9 +68,6 @@ const toApp = (a: Flat) => {
     case "receive_order": return { type: a.type, order_id: a.id, date: a.date };
     case "receive_parts": return { type: a.type, date: a.date, lines };
     case "set_stock": return { type: a.type, part_id: a.id, shop_qty: a.qty, note: a.note };
-    case "send_to_alex": return { type: a.type, units: a.qty, date: a.date, due: a.due, materials: lines.filter((l) => l.part_id).map((l) => ({ part_id: l.part_id, qty: l.qty })) };
-    case "receive_from_alex": return { type: a.type, job_id: a.id, units: a.qty, date: a.date };
-    case "pay_alex": return { type: a.type, amount: a.amount, date: a.date, method: a.method, note: a.note };
     case "pay_employee": return { type: a.type, employee_id: a.id, amount: a.amount, date: a.date, method: a.method, note: a.note };
     case "log_hours": return { type: a.type, employee_id: a.id, date: a.date, start: a.start, end: a.end, break_minutes: a.break_minutes, hours: a.hours, note: a.note };
     case "check_in_batch": return { type: a.type, customer_id: a.id, new_customer_name: a.name, wheels: a.qty, value: a.amount, due: a.due, desc: a.note, work: a.work };
@@ -90,13 +84,13 @@ Action types and the fields each one uses (leave the other fields "" or 0):
 ${Object.entries(TYPES).map(([k, v]) => `- ${k}: ${v}`).join("\n")}
 
 Rules:
-- Match people, parts, customers, orders and jobs to the ids in the context. Match loosely (pins = "Locking pin", Jace = "Jason Smith" only if no closer name). Never invent an id.
+- Match people, parts, customers and orders to the ids in the context. Match loosely (pins = "Locking pin", Jace = "Jason Smith" only if no closer name). Never invent an id.
 - In items, use part_id for a known part; for a clearly new part leave part_id "" and give new_part_name and new_part_unit (ft, each, lb). If a match is ambiguous, leave it out and ask in questions.
 - Quantities are in the part's unit (e.g. 14 feet of tube = qty 14 of a part measured in ft).
 - Dates are YYYY-MM-DD. "today", "yesterday", weekday names are relative to the given today. Use "" when the summary gives no date: the app uses today.
 - For anything not known, use "" for text and 0 for numbers. Never guess an id: use "" instead.
 - "ordered" means order_parts. "got / picked up / arrived" for an open order means receive_order; otherwise receive_parts.
-- Alex is the fabricator. He charges per unit (1 frame + 1 upright = 1 unit) and delivers frames and uprights together.
+- All stand fabrication is done in house. Alex is now an employee: money paid to him is pay_employee.
 - Do one action per thing done. Do not repeat an action. Do not add actions the owner did not describe.
 - If nothing in the text is something to record, return no actions and say so in questions.`;
 
