@@ -36,7 +36,19 @@ The database itself enforces this (row-level security in
 `supabase-setup.sql`), so employees can't reach customer, inventory or pay
 data even by calling the database directly.
 
-## Orders
+## Sales pipeline
+
+- **Stand orders**: each wheel stand a customer orders, with point of contact,
+  value and amount paid, local pickup or shipping (with address), and a stage
+  (Ordered, Building, Ready, then Shipped or Picked up).
+- **Upcoming jobs**: polishing work a customer has asked about but hasn't
+  dropped off yet: job description, timeframe, value, amount paid, and lead heat
+  (Hot = very likely, Warm = interested, Cold = long shot). **Wheels dropped
+  off** checks the job in as a batch and marks it booked.
+- The Overview shows the pipeline total and separate totals for upcoming stands
+  and upcoming polishing (open orders and open jobs only).
+
+## Supplier orders
 
 - **Supplier orders**: enter what you order; **Receive** adds it to stock.
 - The Inventory page's "On order" column comes from these, so you never edit it by hand.

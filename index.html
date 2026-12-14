@@ -49,6 +49,7 @@ h3{font-size:15px;font-weight:600;margin:0 0 10px}
 .fig b{display:block;font-size:26px;font-weight:600;letter-spacing:-.01em;line-height:1.25;white-space:nowrap;font-variant-numeric:tabular-nums}
 .fig .s{font-size:13px;color:var(--faint)}
 .fig b.bad{color:var(--bad)}
+a.figlink{color:inherit;text-decoration:none;display:block}a.figlink:hover{border-color:var(--faint)}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:18px}
 .cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;margin-top:16px}
 @media(max-width:760px){.cols{grid-template-columns:minmax(0,1fr)}}
@@ -169,7 +170,7 @@ header{padding-top:env(safe-area-inset-top,0px)}
 <div id="app" hidden>
 <header><div class="wrap">
   <div class="top"><p class="brand" id="brand">AMF Overview</p><div class="right"><span class="sync" id="sync">Connecting…</span><button class="sm" data-a="ai" id="aiBtn" hidden>Assistant</button><button class="sm link" data-a="signout">Sign out</button></div></div>
-  <nav id="nav"><a href="#overview">Overview</a><a href="#batches">Batches</a><a href="#customers">Customers</a><a href="#inventory">Inventory</a><a href="#supply">Orders</a><a href="#employees">Employees</a></nav>
+  <nav id="nav"><a href="#overview">Overview</a><a href="#batches">Batches</a><a href="#leads">Upcoming jobs</a><a href="#customers">Customers</a><a href="#inventory">Inventory</a><a href="#stands">Stand orders</a><a href="#supply">Supplier orders</a><a href="#employees">Employees</a></nav>
 </div></header>
 <main class="wrap" id="main"></main>
 </div>
@@ -180,7 +181,7 @@ header{padding-top:env(safe-area-inset-top,0px)}
 <script>
 {
 // 'fab' and 'alexpay' hold the old outside-fabrication history (fab is in house now). They're still loaded so backups include them.
-const COLS=['customers','batches','parts','models','builds','employees','time','payments','orders','fab','alexpay','settings'];
+const COLS=['customers','batches','parts','models','builds','employees','time','payments','orders','fab','alexpay','settings','standorders','leads'];
 const S={ehours:{},requests:[]};COLS.forEach(c=>S[c]=[]);
 let sb=null,session=null,role=null,uid=null,me={staff:null,req:null,hours:[]},dl=true;
 let note='',noteT=null,ready=false,chan=null,refreshT=null,filt='house',openEmp=null,openCust=null,armed=null,onSubmit=null,authMode='signin';
@@ -349,7 +350,7 @@ async function boot(){
 addEventListener('focus',()=>{if(ready)refresh()});
 
 /* ---------- views ---------- */
-const views={overview,batches,customers,inventory,supply,employees};
+const views={overview,batches,leads,customers,inventory,stands,supply,employees};
 function route(){const h=location.hash.slice(1);return views[h]?h:'overview'}
 function render(){FLv=null;if($('#app').hidden)return;
   if(role==='staff'){if($('#myHours')?.contains(document.activeElement))return;$('#brand').innerHTML='AMF Overview<small>My hours</small>';$('#main').innerHTML=staffView();if($('#myHours'))wireShift('mh','mhCalc');return}
@@ -360,8 +361,13 @@ function overview(){
   const open=ih.filter(b=>b.status!=='ready'),late=open.filter(b=>b.due&&b.due<today()).length,week=open.filter(b=>b.due&&days(today(),b.due)<=7).length;
   const owed=S.employees.reduce((a,e)=>a+empStats(e).owed,0);
   const stands=S.models.map(m=>({m,b:buildable(m)}));
-  const low=S.parts.filter(isLow);
+  const low=S.parts.filter(isLow),P=pipeline();
   return`<div class="figs">
+   <div class="fig"><div class="l">Pipeline total</div><b>${money2(P.stands+P.polish)}</b><div class="s">stands and polishing coming up</div></div>
+   <a class="fig figlink" href="#stands"><div class="l">Upcoming stands</div><b>${money2(P.stands)}</b><div class="s">${plural(P.so.length,'order')} · ${money2(P.standsDue)} to collect</div></a>
+   <a class="fig figlink" href="#leads"><div class="l">Upcoming polishing</div><b>${money2(P.polish)}</b><div class="s">${money2(P.heat('hot'))} hot · ${money2(P.heat('warm'))} warm · ${money2(P.heat('cold'))} cold</div></a>
+  </div>
+  <div class="figs">
    <div class="fig"><div class="l">Wheels in house</div><b>${wheels}</b><div class="s">${plural(ih.length,'batch','batches')}</div></div>
    <div class="fig"><div class="l">Job value in house</div><b>${money(val)}</b><div class="s">${ih.filter(b=>b.status==='ready').length} ready for pickup</div></div>
    <div class="fig"><div class="l">Due in 7 days</div><b class="${late?'bad':''}">${week}</b><div class="s">${late?late+' overdue':'none overdue'}</div></div>
@@ -376,7 +382,7 @@ function overview(){
   </div>${comingIn()}`}
 function comingIn(){const os=openOrders();if(!os.length)return'';
   const st=d=>{if(!d)return'<span class="sub">No date</span>';const n=days(today(),d);return`<span class="pill p-${n<0?'late':n<=3?'soon':'received'}">${n<0?plural(-n,'day')+' late':n==0?'Due today':'Due '+fmtD(d)}</span>`};
-  return`<div class="panel" style="margin-top:16px"><div class="bar"><h3 style="margin:0">Coming in</h3><a href="#supply"><button class="sm">Orders</button></a></div>
+  return`<div class="panel" style="margin-top:16px"><div class="bar"><h3 style="margin:0">Coming in</h3><a href="#supply"><button class="sm">Supplier orders</button></a></div>
   ${os.map(o=>`<div class="line"><div>${esc(o.supplier||'Supplier order')}<div class="sub">${esc(orderItems(o,true))}</div></div>${st(o.eta)}</div>`).join('')}</div>`}
 
 function board(ih){
@@ -473,7 +479,7 @@ function partsTable(){
   ${list.map(p=>`<tr><td data-l="Part"><span>${esc(p.name)}${isLow(p)?' <span class="pill p-late">Low</span>':''}<div class="sub">${esc([p.unit&&unitOf(p)?'per '+p.unit:'',p.sku,p.supplier].filter(Boolean).join(' · '))}</div></span></td>
    ${PLOCS.map(([k])=>cell(p,k)).join('')}<td class="n" data-l="Unit cost">${num(p.cost)?money2(num(p.cost)):'—'}</td><td data-l="Used in"><span class="sub">${used(p.id)||'—'}</span></td>
    <td class="a"><button class="sm link" data-a="editPart" data-id="${esc(p.id)}">Edit</button></td></tr>`).join('')}
-  </tbody></table></div><p class="note" style="margin:12px 0 0">Stands are built from what's at your shop. On order comes from the <a href="#supply" style="color:var(--acc)">Orders</a> page. Low means at or below the reorder point, counting what's on order.</p>`
+  </tbody></table></div><p class="note" style="margin:12px 0 0">Stands are built from what's at your shop. On order comes from the <a href="#supply" style="color:var(--acc)">Supplier orders</a> page. Low means at or below the reorder point, counting what's on order.</p>`
   :`<div class="empty"><b>Nothing ${({shop:'at your shop',ordered:'on order'})[pfilt]||'here'}</b>Parts show here when they have a count in this place.</div>`}</div>`}
 
 /* ---------- supplier orders ---------- */
@@ -484,7 +490,7 @@ function dueCell(d,done){if(done)return'<span class="pill p-picked">Done</span>'
 function supply(){
   const ords=[...S.orders].filter(o=>ofilt==='all'||!orderDone(o)).sort((a,b)=>(b.date||'').localeCompare(a.date||''));
   const tabs=(v,a)=>`<div class="tabs">${[['open','Open'],['all','All']].map(([k,l])=>`<button class="${v===k?'on':''}" data-a="${a}" data-id="${k}">${l}</button>`).join('')}</div>`;
-  return`<div class="bar"><h2>Orders</h2><button class="pri" data-a="newOrder">New supplier order</button></div>
+  return`<div class="bar"><h2>Supplier orders</h2><button class="pri" data-a="newOrder">New supplier order</button></div>
   <div class="figs">
    <div class="fig"><div class="l">Open supplier orders</div><b>${openOrders().length}</b><div class="s">${money2(openOrders().reduce((a,o)=>a+(o.lines||[]).reduce((b,l)=>b+lineLeft(l)*num(l.cost??byId('parts',l.partId)?.cost),0),0))} still to arrive</div></div>
   </div>
@@ -495,6 +501,105 @@ function supply(){
    <td class="n" data-l="Value">${money2((o.lines||[]).reduce((a,l)=>a+num(l.qty)*num(l.cost??byId('parts',l.partId)?.cost),0))}</td>
    <td class="a">${done?'':`<button class="sm" data-a="recvOrder" data-id="${esc(o.id)}">Receive</button> `}<button class="sm link" data-a="editOrder" data-id="${esc(o.id)}">Edit</button></td></tr>`}).join('')}
   </tbody></table></div>`:`<div class="empty"><b>${S.orders.length?'No open orders':'No supplier orders yet'}</b>Enter what you order; receive it when it arrives and it's added to your shop stock.</div>`}</div>`}
+
+/* ---------- sales pipeline: stand orders and upcoming polishing jobs ---------- */
+const SSTAGE={new:'Ordered',building:'Building',ready:'Ready',done:'Delivered',cancelled:'Cancelled'},SNEXT={new:'building',building:'ready',ready:'done'};
+const HEAT={hot:['Hot','p-late','very likely'],warm:['Warm','p-soon','interested'],cold:['Cold','p-received','long shot']};
+const LSTAT={open:'Open',won:'Booked',lost:'Lost'};
+const soOpen=o=>!['done','cancelled'].includes(o.stage||'new');
+const leadOpen=l=>(l.status||'open')==='open';
+const heatOf=l=>HEAT[l.heat]?l.heat:'warm';
+const balance=x=>Math.max(0,num(x.value)-num(x.paid));
+const stageTxt=o=>o.stage==='done'?(o.delivery==='ship'?'Shipped':'Picked up'):SSTAGE[o.stage]||SSTAGE.new;
+function payTag(value,paid){value=num(value);paid=num(paid);if(value>0&&paid>=value-0.004)return'<span class="pill p-ready">Paid</span>';if(paid>0)return`<span class="pill p-progress">${money2(paid)} paid</span>`;return'<span class="pill p-soon">Unpaid</span>'}
+function pipeline(){const so=S.standorders.filter(soOpen),ld=S.leads.filter(leadOpen),sum=(a,f)=>a.reduce((t,x)=>t+(f?f(x):num(x.value)),0);
+  return{so,ld,stands:sum(so),polish:sum(ld),standsDue:sum(so,balance),heat:k=>sum(ld.filter(l=>heatOf(l)===k))}}
+const ftabs=(v,a,opts)=>`<div class="tabs">${opts.map(([k,l])=>`<button class="${v===k?'on':''}" data-a="${a}" data-id="${k}">${l}</button>`).join('')}</div>`;
+let sofilt='open',lfilt='open';
+
+function stands(){const P=pipeline(),f={open:soOpen,done:o=>!soOpen(o),all:()=>true}[sofilt];
+  const list=S.standorders.filter(f).sort((a,b)=>(a.due||'9999').localeCompare(b.due||'9999')||(a.date||'').localeCompare(b.date||''));
+  const ship=P.so.filter(o=>o.delivery==='ship').length;
+  return`<div class="bar"><h2>Stand orders</h2><button class="pri" data-a="newSO">New stand order</button></div>
+  <div class="figs">
+   <div class="fig"><div class="l">Upcoming stand orders</div><b>${money2(P.stands)}</b><div class="s">${plural(P.so.length,'order')} · ${plural(P.so.reduce((a,o)=>a+(num(o.qty)||1),0),'stand')}</div></div>
+   <div class="fig"><div class="l">Still to collect</div><b>${money2(P.standsDue)}</b><div class="s">${P.so.filter(o=>balance(o)>0.004).length} not paid in full</div></div>
+   <div class="fig"><div class="l">Shipping required</div><b>${ship}</b><div class="s">${P.so.length-ship} local pickup</div></div>
+  </div>
+  <div class="bar">${ftabs(sofilt,'sofilt',[['open','Open'],['done','Delivered and cancelled'],['all','All']])}</div>
+  <div class="panel">${list.length?`<div class="scroll"><table class="stack"><thead><tr><th>Customer</th><th>Stand</th><th>Delivery</th><th>Due</th><th>Stage</th><th>Payment</th><th class="n">Value</th><th></th></tr></thead><tbody>
+  ${list.map(o=>{const open=soOpen(o),nx=SNEXT[o.stage||'new'],nxTxt=nx==='done'?(o.delivery==='ship'?'shipped':'picked up'):SSTAGE[nx]?.toLowerCase();
+   return`<tr><td data-l="Customer"><span>${esc(o.name||'—')}<div class="sub">${esc([o.contact?'Contact: '+o.contact:'',o.phone,o.email].filter(Boolean).join(' · '))}</div></span></td>
+   <td data-l="Stand"><span>${num(o.qty)||1} × ${esc(o.model||'Stand')}${o.notes?'<div class="sub">'+esc(o.notes)+'</div>':''}</span></td>
+   <td data-l="Delivery"><span>${o.delivery==='ship'?'Shipping required':'Local pickup'}${o.delivery==='ship'&&o.address?'<div class="sub">'+esc(o.address)+'</div>':''}</span></td>
+   <td data-l="Due">${dueCell(o.due,!open)}</td><td data-l="Stage">${esc(stageTxt(o))}</td><td data-l="Payment">${payTag(o.value,o.paid)}</td>
+   <td class="n" data-l="Value">${money2(num(o.value))}</td>
+   <td class="a">${open&&nx?`<button class="sm" data-a="soNext" data-id="${esc(o.id)}">Mark ${esc(nxTxt)}</button> `:''}<button class="sm link" data-a="editSO" data-id="${esc(o.id)}">Edit</button></td></tr>`}).join('')}
+  </tbody></table></div>`:`<div class="empty"><b>${S.standorders.length?'Nothing here':'No stand orders yet'}</b>${S.standorders.length?'Try another filter.':'Add each wheel stand a customer orders: who it\'s for, how they\'re paying, and whether it ships or gets picked up.'}</div>`}</div>`}
+
+const leadName=l=>l.customerId?custName(l.customerId):(l.name||'Unnamed');
+const leadContact=l=>{const c=l.customerId?byId('customers',l.customerId):null;return[l.phone||c?.phone,l.email||c?.email].filter(Boolean).join(' · ')};
+function leads(){const P=pipeline(),f={open:leadOpen,won:l=>l.status==='won',lost:l=>l.status==='lost',all:()=>true}[lfilt],rank={hot:0,warm:1,cold:2};
+  const list=S.leads.filter(f).sort((a,b)=>(rank[heatOf(a)]-rank[heatOf(b)])||(a.start||'9999').localeCompare(b.start||'9999'));
+  return`<div class="bar"><h2>Upcoming polishing jobs</h2><button class="pri" data-a="newLead">Add upcoming job</button></div>
+  <div class="figs">
+   <div class="fig"><div class="l">Upcoming polishing</div><b>${money2(P.polish)}</b><div class="s">${plural(P.ld.length,'open job')}</div></div>
+   ${['hot','warm','cold'].map(k=>`<div class="fig"><div class="l">${HEAT[k][0]} (${HEAT[k][2]})</div><b>${money2(P.heat(k))}</b><div class="s">${plural(P.ld.filter(l=>heatOf(l)===k).length,'job')}</div></div>`).join('')}
+  </div>
+  <div class="bar">${ftabs(lfilt,'lfilt',[['open','Open'],['won','Booked'],['lost','Lost'],['all','All']])}<span class="note">When the wheels arrive, use “Wheels dropped off” to check the job in as a batch.</span></div>
+  <div class="panel">${list.length?`<div class="scroll"><table class="stack"><thead><tr><th>Customer</th><th>Job</th><th>Timeframe</th><th>Lead heat</th><th>Payment</th><th class="n">Value</th><th></th></tr></thead><tbody>
+  ${list.map(l=>{const open=leadOpen(l);return`<tr><td data-l="Customer"><span>${esc(leadName(l))}${l.customerId?'':' <span class="sub">(new)</span>'}<div class="sub">${esc(leadContact(l))}</div></span></td>
+   <td data-l="Job"><span>${esc(l.desc||'—')}<div class="sub">${num(l.wheels)?plural(num(l.wheels),'wheel'):''}</div>${(l.work||[]).map(w=>`<span class="chip">${esc(w)}</span>`).join('')}</span></td>
+   <td data-l="Timeframe"><span>${l.start?'Drop-off '+fmtD(l.start):'No date yet'}${l.end?'<div class="sub">Finish by '+fmtD(l.end)+'</div>':''}</span></td>
+   <td data-l="Lead heat">${open?`<span class="pill ${HEAT[heatOf(l)][1]}">${HEAT[heatOf(l)][0]}</span>`:`<span class="pill ${l.status==='won'?'p-ready':'p-picked'}">${LSTAT[l.status]}</span>`}</td>
+   <td data-l="Payment">${payTag(l.value,l.paid)}</td><td class="n" data-l="Value">${money2(num(l.value))}</td>
+   <td class="a">${open?`<button class="sm" data-a="book" data-id="${esc(l.id)}">Wheels dropped off</button> `:''}<button class="sm link" data-a="editLead" data-id="${esc(l.id)}">Edit</button></td></tr>`}).join('')}
+  </tbody></table></div>`:`<div class="empty"><b>${S.leads.length?'Nothing here':'No upcoming jobs yet'}</b>${S.leads.length?'Try another filter.':'Add polishing work a customer has asked about but hasn\'t dropped off yet, with how likely it is to happen.'}</div>`}</div>`}
+
+function soForm(id){const o=id?byId('standorders',id):{date:today(),qty:1,delivery:'pickup',stage:'new',model:S.models.length===1?S.models[0].name:''};
+  sheet(id?'Edit stand order':'New stand order',`<div class="grid2">${inp('soName','Customer name',o.name)}${inp('soContact','Point of contact (if someone else)',o.contact)}</div>
+  <div class="grid2">${inp('soPhone','Phone',o.phone,'tel')}${inp('soEmail','Email',o.email,'email')}</div>
+  <div class="grid2">${inp('soModel','Stand model',o.model,'text','list="soModels"')}${inp('soQty','Quantity',o.qty,'number','min="1" step="1"')}${inp('soValue','Order value ($)',o.value,'number','min="0"')}${inp('soPaid','Paid so far ($)',o.paid,'number','min="0"')}</div>
+  <datalist id="soModels">${S.models.map(x=>`<option value="${esc(x.name)}">`).join('')}</datalist>
+  <div class="grid2"><label>Delivery<select id="soDel"><option value="pickup" ${o.delivery!=='ship'?'selected':''}>Local pickup</option><option value="ship" ${o.delivery==='ship'?'selected':''}>Shipping required</option></select></label>
+  <label>Stage<select id="soStage">${Object.entries(SSTAGE).map(([k,l])=>`<option value="${k}" ${(o.stage||'new')===k?'selected':''}>${l}</option>`).join('')}</select></label>
+  ${inp('soDate','Ordered',o.date,'date')}${inp('soDue','Promised by (optional)',o.due,'date')}</div>
+  <div id="soShip" ${o.delivery==='ship'?'':'hidden'}>${inp('soAddr','Shipping address',o.address)}</div>
+  <label>Notes<textarea id="soNotes" rows="2">${esc(o.notes||'')}</textarea></label>`,
+  async()=>{if(!val('soName')){$('#soName').focus();return false}if(num(val('soQty'))<1){$('#soQty').focus();return false}
+    const st=val('soStage');
+    return!!await save('standorders',{...o,id,name:val('soName'),contact:val('soContact'),phone:val('soPhone'),email:val('soEmail'),model:val('soModel'),qty:Math.floor(num(val('soQty'))),value:num(val('soValue')),paid:num(val('soPaid')),delivery:val('soDel'),stage:st,date:val('soDate'),due:val('soDue'),address:val('soAddr'),notes:val('soNotes'),delivered:st==='done'?(o.delivered||today()):''})},delB('standorders',id));
+  $('#soDel').onchange=e=>$('#soShip').hidden=e.target.value!=='ship';
+  const fill=()=>{const m=S.models.find(x=>x.name===val('soModel'));if(m&&num(m.price)&&!$('#soValue').dataset.touched)$('#soValue').value=num(m.price)*Math.max(1,Math.floor(num(val('soQty'))))};
+  if(!id){$('#soModel').addEventListener('input',fill);$('#soQty').addEventListener('input',fill);$('#soValue').addEventListener('input',()=>$('#soValue').dataset.touched=1);fill()}}
+
+function leadForm(id){const l=id?byId('leads',id):{heat:'warm',status:'open',work:[],wheels:4};
+  const custs=[...S.customers].sort((a,c)=>String(a.name).localeCompare(c.name)),extra=(l.work||[]).filter(w=>!WORK.includes(w)).join(', ');
+  sheet(id?'Edit upcoming job':'Add upcoming job',`<label>Customer<select id="ldCust"><option value="">New customer…</option>${custs.map(c=>`<option value="${esc(c.id)}" ${c.id===l.customerId?'selected':''}>${esc(c.name)}</option>`).join('')}</select></label>
+  <div id="ldNew" ${l.customerId?'hidden':''}>${inp('ldName','New customer name',l.name)}</div>
+  <div class="grid2">${inp('ldPhone','Phone',l.phone,'tel')}${inp('ldEmail','Email',l.email,'email')}</div>
+  ${inp('ldDesc','Job description',l.desc,'text','placeholder="Wheel size, make, condition, what they want done"')}
+  <div><label>Work to be done</label><div class="checks">${WORK.map(w=>`<label><input type="checkbox" name="ldwork" value="${esc(w)}" ${(l.work||[]).includes(w)?'checked':''}>${esc(w)}</label>`).join('')}</div></div>
+  ${inp('ldOther','Other work (separate with commas)',extra)}
+  <div class="grid2">${inp('ldWheels','Number of wheels',l.wheels,'number','min="0"')}${inp('ldValue','Job value ($)',l.value,'number','min="0"')}${inp('ldPaid','Paid so far ($)',l.paid,'number','min="0"')}</div>
+  <div class="grid2">${inp('ldStart','Expected drop-off',l.start,'date')}${inp('ldEnd','Target finish',l.end,'date')}</div>
+  <div class="grid2"><label>Lead heat<select id="ldHeat">${Object.entries(HEAT).map(([k,[n,,d]])=>`<option value="${k}" ${heatOf(l)===k?'selected':''}>${n}: ${d}</option>`).join('')}</select></label>
+  <label>Status<select id="ldStatus">${Object.entries(LSTAT).map(([k,n])=>`<option value="${k}" ${(l.status||'open')===k?'selected':''}>${n}</option>`).join('')}</select></label></div>
+  <label>Notes<textarea id="ldNotes" rows="2">${esc(l.notes||'')}</textarea></label>`,
+  async()=>{const cid=val('ldCust');if(!cid&&!val('ldName')){$('#ldName').focus();return false}
+    const work=[...document.querySelectorAll('[name=ldwork]:checked')].map(x=>x.value).concat(val('ldOther').split(',').map(s=>s.trim()).filter(Boolean));
+    return!!await save('leads',{...l,id,customerId:cid,name:cid?'':val('ldName'),phone:val('ldPhone'),email:val('ldEmail'),desc:val('ldDesc'),work,wheels:num(val('ldWheels')),value:num(val('ldValue')),paid:num(val('ldPaid')),start:val('ldStart'),end:val('ldEnd'),heat:val('ldHeat'),status:val('ldStatus'),notes:val('ldNotes')})},delB('leads',id));
+  $('#ldCust').onchange=e=>$('#ldNew').hidden=!!e.target.value}
+
+function bookForm(id){const l=byId('leads',id);
+  sheet('Wheels dropped off: '+esc(leadName(l)),`<p class="note" style="margin:0">Checks this job in as a batch (${plural(num(l.wheels),'wheel')}, ${money2(num(l.value))}) and marks it booked.${l.customerId?'':' '+esc(l.name||'The customer')+' is added to Customers.'}</p>
+  <div class="grid2">${inp('bkIn','Date in',today(),'date')}${inp('bkDue','Due out',l.end||addDays(today(),7),'date')}</div>`,
+  async()=>{let cid=l.customerId;
+    if(!cid){const nm=String(l.name||'').trim(),ex=S.customers.find(c=>String(c.name).toLowerCase()===nm.toLowerCase());cid=ex?ex.id:await save('customers',{name:nm||'New customer',phone:l.phone||'',email:l.email||''});if(!cid)return false}
+    const dep=num(l.paid)>0&&num(l.paid)<num(l.value)?'Deposit paid: '+money2(num(l.paid)):'';
+    const bid=await save('batches',{customerId:cid,wheels:num(l.wheels),value:num(l.value),desc:l.desc||'',received:val('bkIn')||today(),due:val('bkDue'),work:l.work||[],status:'received',paid:num(l.value)>0&&num(l.paid)>=num(l.value),notes:[l.notes,dep].filter(Boolean).join(' · '),pickedUp:''});
+    if(!bid)return false;
+    return!!await save('leads',{...byId('leads',id),status:'won',customerId:cid,batchId:bid,booked:val('bkIn')||today()})},'','Check in')}
 
 /* operations shared by the forms and the assistant */
 const ops={
@@ -777,6 +882,9 @@ document.addEventListener('click',async ev=>{const t=ev.target.closest('[data-a]
   case'newPart':partForm();break;case'editPart':partForm(id);break;
   case'pfilt':pfilt=id;render();break;case'migrate':migrateForm();break;
   case'ofilt':ofilt=id;render();break;
+  case'sofilt':sofilt=id;render();break;case'lfilt':lfilt=id;render();break;
+  case'newSO':soForm();break;case'editSO':soForm(id);break;case'newLead':leadForm();break;case'editLead':leadForm(id);break;case'book':bookForm(id);break;
+  case'soNext':{const o=byId('standorders',id),n=o&&SNEXT[o.stage||'new'];if(n)await save('standorders',{...o,stage:n,delivered:n==='done'?today():o.delivered||''});break}
   case'newOrder':orderForm();break;case'editOrder':orderForm(id);break;case'recvOrder':recvOrderForm(id);break;
   case'addLine':$('#oLines').insertAdjacentHTML('beforeend',olineRow());$('#oLines .oline:last-child .oPart').focus();break;
   case'rmLine':t.closest('.oline').remove();break;
