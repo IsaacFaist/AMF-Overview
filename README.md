@@ -40,7 +40,7 @@ data even by calling the database directly.
 
 - **Stand orders**: each wheel stand a customer orders, with point of contact,
   value and amount paid, local pickup or shipping (with address), and a stage
-  (Ordered, Building, Ready, then Shipped or Picked up).
+  (Intent to buy for customers waiting on stock, then Ordered, Building, Ready, and Shipped or Picked up).
 - **Upcoming jobs**: polishing work a customer has asked about but hasn't
   dropped off yet: job description, timeframe, value, amount paid, and lead heat
   (Hot = very likely, Warm = interested, Cold = long shot). **Wheels dropped

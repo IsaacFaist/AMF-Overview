@@ -364,7 +364,7 @@ function overview(){
   const low=S.parts.filter(isLow),P=pipeline();
   return`<div class="figs">
    <div class="fig"><div class="l">Pipeline total</div><b>${money2(P.stands+P.polish)}</b><div class="s">stands and polishing coming up</div></div>
-   <a class="fig figlink" href="#stands"><div class="l">Upcoming stands</div><b>${money2(P.stands)}</b><div class="s">${plural(P.so.length,'order')} · ${money2(P.standsDue)} to collect</div></a>
+   <a class="fig figlink" href="#stands"><div class="l">Upcoming stands</div><b>${money2(P.stands)}</b><div class="s">${money2(P.standsOrdered)} ordered · ${money2(P.standsIntent)} intent to buy</div></a>
    <a class="fig figlink" href="#leads"><div class="l">Upcoming polishing</div><b>${money2(P.polish)}</b><div class="s">${money2(P.heat('hot'))} hot · ${money2(P.heat('warm'))} warm · ${money2(P.heat('cold'))} cold</div></a>
   </div>
   <div class="figs">
@@ -503,7 +503,7 @@ function supply(){
   </tbody></table></div>`:`<div class="empty"><b>${S.orders.length?'No open orders':'No supplier orders yet'}</b>Enter what you order; receive it when it arrives and it's added to your shop stock.</div>`}</div>`}
 
 /* ---------- sales pipeline: stand orders and upcoming polishing jobs ---------- */
-const SSTAGE={new:'Ordered',building:'Building',ready:'Ready',done:'Delivered',cancelled:'Cancelled'},SNEXT={new:'building',building:'ready',ready:'done'};
+const SSTAGE={interested:'Intent to buy',new:'Ordered',building:'Building',ready:'Ready',done:'Delivered',cancelled:'Cancelled'},SNEXT={interested:'new',new:'building',building:'ready',ready:'done'};
 const HEAT={hot:['Hot','p-late','very likely'],warm:['Warm','p-soon','interested'],cold:['Cold','p-received','long shot']};
 const LSTAT={open:'Open',won:'Booked',lost:'Lost'};
 const soOpen=o=>!['done','cancelled'].includes(o.stage||'new');
@@ -512,30 +512,32 @@ const heatOf=l=>HEAT[l.heat]?l.heat:'warm';
 const balance=x=>Math.max(0,num(x.value)-num(x.paid));
 const stageTxt=o=>o.stage==='done'?(o.delivery==='ship'?'Shipped':'Picked up'):SSTAGE[o.stage]||SSTAGE.new;
 function payTag(value,paid){value=num(value);paid=num(paid);if(value>0&&paid>=value-0.004)return'<span class="pill p-ready">Paid</span>';if(paid>0)return`<span class="pill p-progress">${money2(paid)} paid</span>`;return'<span class="pill p-soon">Unpaid</span>'}
+const soIntent=o=>o.stage==='interested';
 function pipeline(){const so=S.standorders.filter(soOpen),ld=S.leads.filter(leadOpen),sum=(a,f)=>a.reduce((t,x)=>t+(f?f(x):num(x.value)),0);
-  return{so,ld,stands:sum(so),polish:sum(ld),standsDue:sum(so,balance),heat:k=>sum(ld.filter(l=>heatOf(l)===k))}}
+  const ord=so.filter(o=>!soIntent(o)),intent=so.filter(soIntent);
+  return{so,ord,intent,ld,stands:sum(so),standsOrdered:sum(ord),standsIntent:sum(intent),polish:sum(ld),standsDue:sum(ord,balance),heat:k=>sum(ld.filter(l=>heatOf(l)===k))}}
 const ftabs=(v,a,opts)=>`<div class="tabs">${opts.map(([k,l])=>`<button class="${v===k?'on':''}" data-a="${a}" data-id="${k}">${l}</button>`).join('')}</div>`;
 let sofilt='open',lfilt='open';
 
-function stands(){const P=pipeline(),f={open:soOpen,done:o=>!soOpen(o),all:()=>true}[sofilt];
+function stands(){const P=pipeline(),f={open:soOpen,intent:soIntent,done:o=>!soOpen(o),all:()=>true}[sofilt];
   const list=S.standorders.filter(f).sort((a,b)=>(a.due||'9999').localeCompare(b.due||'9999')||(a.date||'').localeCompare(b.date||''));
-  const ship=P.so.filter(o=>o.delivery==='ship').length;
+  const ship=P.ord.filter(o=>o.delivery==='ship').length;
   return`<div class="bar"><h2>Stand orders</h2><button class="pri" data-a="newSO">New stand order</button></div>
   <div class="figs">
-   <div class="fig"><div class="l">Upcoming stand orders</div><b>${money2(P.stands)}</b><div class="s">${plural(P.so.length,'order')} · ${plural(P.so.reduce((a,o)=>a+(num(o.qty)||1),0),'stand')}</div></div>
-   <div class="fig"><div class="l">Still to collect</div><b>${money2(P.standsDue)}</b><div class="s">${P.so.filter(o=>balance(o)>0.004).length} not paid in full</div></div>
-   <div class="fig"><div class="l">Shipping required</div><b>${ship}</b><div class="s">${P.so.length-ship} local pickup</div></div>
+   <div class="fig"><div class="l">Upcoming stand orders</div><b>${money2(P.stands)}</b><div class="s">${money2(P.standsOrdered)} ordered · ${money2(P.standsIntent)} intent to buy</div></div>
+   <div class="fig"><div class="l">Still to collect</div><b>${money2(P.standsDue)}</b><div class="s">${P.ord.filter(o=>balance(o)>0.004).length} ordered, not paid in full</div></div>
+   <div class="fig"><div class="l">Shipping required</div><b>${ship}</b><div class="s">${P.ord.length-ship} local pickup (ordered only)</div></div>
   </div>
-  <div class="bar">${ftabs(sofilt,'sofilt',[['open','Open'],['done','Delivered and cancelled'],['all','All']])}</div>
+  <div class="bar">${ftabs(sofilt,'sofilt',[['open','Open'],['intent','Intent to buy'],['done','Delivered and cancelled'],['all','All']])}</div>
   <div class="panel">${list.length?`<div class="scroll"><table class="stack"><thead><tr><th>Customer</th><th>Stand</th><th>Delivery</th><th>Due</th><th>Stage</th><th>Payment</th><th class="n">Value</th><th></th></tr></thead><tbody>
   ${list.map(o=>{const open=soOpen(o),nx=SNEXT[o.stage||'new'],nxTxt=nx==='done'?(o.delivery==='ship'?'shipped':'picked up'):SSTAGE[nx]?.toLowerCase();
    return`<tr><td data-l="Customer"><span>${esc(o.name||'—')}<div class="sub">${esc([o.contact?'Contact: '+o.contact:'',o.phone,o.email].filter(Boolean).join(' · '))}</div></span></td>
    <td data-l="Stand"><span>${num(o.qty)||1} × ${esc(o.model||'Stand')}${o.notes?'<div class="sub">'+esc(o.notes)+'</div>':''}</span></td>
    <td data-l="Delivery"><span>${o.delivery==='ship'?'Shipping required':'Local pickup'}${o.delivery==='ship'&&o.address?'<div class="sub">'+esc(o.address)+'</div>':''}</span></td>
-   <td data-l="Due">${dueCell(o.due,!open)}</td><td data-l="Stage">${esc(stageTxt(o))}</td><td data-l="Payment">${payTag(o.value,o.paid)}</td>
+   <td data-l="Due">${dueCell(o.due,!open)}</td><td data-l="Stage"><span>${esc(stageTxt(o))}${soIntent(o)?'<div class="sub">Waiting on stock</div>':''}</span></td><td data-l="Payment">${payTag(o.value,o.paid)}</td>
    <td class="n" data-l="Value">${money2(num(o.value))}</td>
    <td class="a">${open&&nx?`<button class="sm" data-a="soNext" data-id="${esc(o.id)}">Mark ${esc(nxTxt)}</button> `:''}<button class="sm link" data-a="editSO" data-id="${esc(o.id)}">Edit</button></td></tr>`}).join('')}
-  </tbody></table></div>`:`<div class="empty"><b>${S.standorders.length?'Nothing here':'No stand orders yet'}</b>${S.standorders.length?'Try another filter.':'Add each wheel stand a customer orders: who it\'s for, how they\'re paying, and whether it ships or gets picked up.'}</div>`}</div>`}
+  </tbody></table></div>`:`<div class="empty"><b>${S.standorders.length?'Nothing here':'No stand orders yet'}</b>${S.standorders.length?(sofilt==='intent'?'No one is waiting on stock right now.':'Try another filter.'):'Add each wheel stand a customer orders: who it\'s for, how they\'re paying, and whether it ships or gets picked up.'}</div>`}</div>`}
 
 const leadName=l=>l.customerId?custName(l.customerId):(l.name||'Unnamed');
 const leadContact=l=>{const c=l.customerId?byId('customers',l.customerId):null;return[l.phone||c?.phone,l.email||c?.email].filter(Boolean).join(' · ')};
@@ -562,7 +564,7 @@ function soForm(id){const o=id?byId('standorders',id):{date:today(),qty:1,delive
   <div class="grid2">${inp('soModel','Stand model',o.model,'text','list="soModels"')}${inp('soQty','Quantity',o.qty,'number','min="1" step="1"')}${inp('soValue','Order value ($)',o.value,'number','min="0"')}${inp('soPaid','Paid so far ($)',o.paid,'number','min="0"')}</div>
   <datalist id="soModels">${S.models.map(x=>`<option value="${esc(x.name)}">`).join('')}</datalist>
   <div class="grid2"><label>Delivery<select id="soDel"><option value="pickup" ${o.delivery!=='ship'?'selected':''}>Local pickup</option><option value="ship" ${o.delivery==='ship'?'selected':''}>Shipping required</option></select></label>
-  <label>Stage<select id="soStage">${Object.entries(SSTAGE).map(([k,l])=>`<option value="${k}" ${(o.stage||'new')===k?'selected':''}>${l}</option>`).join('')}</select></label>
+  <label>Stage<select id="soStage">${Object.entries(SSTAGE).map(([k,l])=>`<option value="${k}" ${(o.stage||'new')===k?'selected':''}>${k==='interested'?l+' (not ordered yet, waiting on stock)':l}</option>`).join('')}</select></label>
   ${inp('soDate','Ordered',o.date,'date')}${inp('soDue','Promised by (optional)',o.due,'date')}</div>
   <div id="soShip" ${o.delivery==='ship'?'':'hidden'}>${inp('soAddr','Shipping address',o.address)}</div>
   <label>Notes<textarea id="soNotes" rows="2">${esc(o.notes||'')}</textarea></label>`,
